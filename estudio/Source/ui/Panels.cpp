@@ -32,13 +32,18 @@ ExportPanel::ExportPanel (Session& s) : session (s)
     certificate.setToggleState (true, dontSendNotification);
     certificate.setTooltip (String::fromUTF8 ("Junto al audio, un .txt con cada muestra que suena, su biblioteca, autor y licencia, y los créditos listos para pegar"));
     stems.setTooltip (String::fromUTF8 ("Exporta cada pista por separado a una carpeta (las reverbs y delays van dentro de cada stem)"));
+    drumStems.setButtonText (String::fromUTF8 ("Batería: un stem por sonido"));
+    drumStems.setTooltip (String::fromUTF8 ("Hamster sale en un stem por cada sonido que toca: bombo, caja, palmas, charles..."));
+    drumStems.setToggleState (true, dontSendNotification);
+    drumStems.setEnabled (false);
+    stems.onClick = [this] { drumStems.setEnabled (stems.getToggleState()); };
 
-    for (auto* c : std::initializer_list<Component*> { &format, &bits, &rate, &range, &stems, &normalise, &dither, &certificate, &exportButton, &cancelButton })
+    for (auto* c : std::initializer_list<Component*> { &format, &bits, &rate, &range, &stems, &drumStems, &normalise, &dither, &certificate, &exportButton, &cancelButton })
         addAndMakeVisible (c);
 
     exportButton.onClick = [this] { run(); };
     cancelButton.onClick = [this] { if (onClose) onClose(); };
-    setSize (480, 472);
+    setSize (480, 504);
 }
 
 void ExportPanel::run()
@@ -49,6 +54,7 @@ void ExportPanel::run()
     o.sampleRate = (double) rate.getSelectedId();
     o.loopOnly = range.getSelectedId() == 2;
     o.stems = stems.getToggleState();
+    o.drumsBySound = drumStems.getToggleState();
     o.normalise = normalise.getToggleState();
     o.dither = dither.getToggleState();
     const bool cert = certificate.getToggleState();
@@ -123,6 +129,7 @@ void ExportPanel::resized()
     rate.setBounds (row().withTrimmedLeft (120));
     range.setBounds (row().withTrimmedLeft (120));
     stems.setBounds (row (24));
+    drumStems.setBounds (row (24).withTrimmedLeft (28));
     normalise.setBounds (row (24));
     dither.setBounds (row (24));
     certificate.setBounds (row (24));

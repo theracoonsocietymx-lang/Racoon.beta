@@ -17,6 +17,7 @@ struct ExportOptions
     bool normalise = false;
     bool dither = true;         // only applies when going down to 16 bits
     bool stems = false;
+    bool drumsBySound = true;   // stems: Hamster gives one stem per sound of the kit (kick, snare, hats...)
     bool loopOnly = false;      // render the loop region instead of the whole song
     double tailSeconds = 2.0;   // room for reverbs and delays to ring out
 };

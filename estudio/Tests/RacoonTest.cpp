@@ -586,6 +586,14 @@ int main (int argc, char** argv)
         Array<File> stems;
         r = s.exportStems (o, &stems);
         check (r.wasOk() && stems.size() >= 11, "stems del bloque: " + String (stems.size()));
+        {
+            // Hamster comes out one stem per sound: the kick on its own, and the groove split into snare or claps, hats...
+            StringArray drumStems;
+            for (auto& f : stems) if (f.getFileName().contains ("Hamster")) drumStems.add (f.getFileNameWithoutExtension());
+            const auto joined = drumStems.joinIntoString (" | ");
+            check (drumStems.size() >= 4 && joined.contains ("Bombo") && joined.contains ("Charles"),
+                   String (drumStems.size()) + " stems de Hamster, uno por sonido: " + joined);
+        }
         for (auto& f : stems)
         {
             auto ss = analyse (engine, f);

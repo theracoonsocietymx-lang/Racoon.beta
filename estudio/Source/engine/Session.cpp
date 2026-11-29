@@ -1152,6 +1152,34 @@ Result Session::exportMix (const ExportOptions& o)
     return renderTracks (te::toBitSet (te::getAllTracks (*edit)), o.destination, o, exportRange (o));
 }
 
+// the name of a drum sound by its General MIDI note (Racoon's blocks play Hamster with the General MIDI notes)
+static String drumSoundName (int pitch)
+{
+    switch (pitch)
+    {
+        case 35: case 36: return "Bombo";
+        case 37: return "Aro";
+        case 38: case 40: return "Caja";
+        case 39: return "Palmas";
+        case 42: case 44: return "Charles cerrado";
+        case 46: return "Charles abierto";
+        case 41: case 43: case 45: return "Tom grave";
+        case 47: case 48: return "Tom medio";
+        case 50: return "Tom agudo";
+        case 49: case 52: case 55: case 57: return "Crash";
+        case 51: case 53: case 59: return "Ride";
+        case 54: return "Pandero";
+        case 56: return "Cencerro";
+        case 60: case 61: return "Bongo";
+        case 62: case 63: case 64: return "Conga";
+        case 69: case 70: case 82: return "Shaker";
+        case 75: return "Claves";
+        case 76: case 77: return "Bloque";
+        default: break;
+    }
+    return "Nota " + MidiMessage::getMidiNoteName (pitch, true, true, 3);
+}
+
 Result Session::exportStems (const ExportOptions& o, Array<File>* written)
 {
     auto dir = o.destination;
@@ -1214,6 +1242,52 @@ Result Session::exportStems (const ExportOptions& o, Array<File>* written)
             ri->leftOutputComesFrom = -1;
             ri->rightOutputComesFrom = -1;
         }
+
+        // Hamster in one piece (not split into outputs): one stem per sound it plays. Each pass leaves in its clips
+        // only the notes of one sound, renders, and puts every note back
+        if (o.drumsBySound && silenced.isEmpty() && kindOf (*at) == TrackKind::instrument
+            && at->pluginList.getPluginsOfType<te::RackInstance>().isEmpty())
+            if (auto* inst = instrumentOf (*at); inst != nullptr && Catalog::isRacoonPlugin (*inst, "Racoon Hamster"))
+            {
+                std::set<int> pitches;
+                Array<te::MidiClip*> clips;
+                for (auto* c : at->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c); mc != nullptr && ! mc->isMuted())
+                    {
+                        clips.add (mc);
+                        for (auto* note : mc->getSequence().getNotes())
+                            if (range.containsInclusive (mc->getTimeOfContentBeat (note->getStartBeat())))   // sounds in what is exported
+                                pitches.insert (note->getNoteNumber());
+                    }
+                if (! pitches.empty())
+                {
+                    std::vector<ValueTree> saved;
+                    for (auto* mc : clips) saved.push_back (mc->getSequence().state.createCopy());
+                    auto restore = [&]
+                    {
+                        for (int i = 0; i < clips.size(); ++i)
+                            clips[i]->getSequence().state.copyPropertiesAndChildrenFrom (saved[(size_t) i], nullptr);
+                    };
+                    for (int pitch : pitches)
+                    {
+                        restore();
+                        for (auto* mc : clips)
+                        {
+                            auto& seq = mc->getSequence();
+                            Array<te::MidiNote*> others;
+                            for (auto* note : seq.getNotes()) if (note->getNoteNumber() != pitch) others.add (note);
+                            for (auto* note : others) seq.removeNote (*note, nullptr);
+                        }
+                        auto name = String (++n).paddedLeft ('0', 2) + " " + File::createLegalFileName (at->getName() + " - " + drumSoundName (pitch));
+                        auto file = dir.getChildFile (name + ext);
+                        auto r = renderTracks (bits, file, o, range);
+                        if (r.failed()) { restore(); return r; }
+                        if (written != nullptr) written->add (file);
+                    }
+                    restore();
+                    continue;
+                }
+            }
 
         auto name = String (++n).paddedLeft ('0', 2) + " " + File::createLegalFileName (at->getName());
         auto file = dir.getChildFile (name + ext);

@@ -17,7 +17,8 @@ private:
     Session& session;
     juce::ComboBox format, bits, rate, range;
     juce::ToggleButton stems { "Stems: un archivo por pista" }, normalise { "Normalizar a -0.3 dB" },
-                       dither { "Dither al bajar a 16 bits" }, certificate { "Certificado de rola limpia" };
+                       dither { "Dither al bajar a 16 bits" }, certificate { "Certificado de rola limpia" },
+                       drumStems { "Batería: un stem por sonido" };
     juce::TextButton exportButton { "EXPORTAR" }, cancelButton { "CANCELAR" };
     juce::String status;
     void run();
