@@ -328,12 +328,13 @@ void PresetManager::registerFactory()
     factory.push_back ({ "Init Kit", "Init", "Neutral", 124, [] (KitBuilder& b)
     {
         Genre g { "Init", 124, 0.0f, {}, { (int) Role::TomLow, (int) Role::TomMid, (int) Role::TomHigh }, 0.4f, 0.45f, 0.45f, 0.4f, 0.28f, 0.48f, 0.2f, 0.15f, 6 };
-        g.pat[KICK] = "x...x...x...x...";
-        g.pat[CLAP] = "....x.......x...";
-        g.pat[CH] = "x.x.x.x.x.x.x.x.";
-        g.pat[OH] = "..............x.";
+        // the Init Kit brings the sounds and nothing written: a new Hamster stays silent until a pattern is written,
+        // a kit with patterns is loaded or a clip plays it
         buildKit (b, g, 0);
         buildPatterns (b, g, 0);
+        for (auto& pat : b.seq.pats)
+            for (auto& tr : pat.tracks)
+                PatternTools::clear (tr);
     } });
     const char* character[4] { "Punchy", "Deep", "Modern", "Lo-Fi" };
     const char* suffix[4] { "909 Pressure", "808 Depth", "Basalt Engine", "Dust Machine" };

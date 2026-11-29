@@ -107,6 +107,14 @@ private:
     // el teclado de la compu toca el instrumento del canal de abajo: TECLADO lo prende, Oct - / Oct + (o Z / X) mueven
     // la octava; el nombre de la nota de la A queda entre los dos
     ComputerKeys computerKeys;
+    // the timer of ComputerKeys plays the notes; this listener only swallows the key presses (and the repeats of a
+    // held key) that nothing else used, so the Mac does not answer each one with its "this key does nothing" sound
+    struct ComputerKeysSwallow : juce::KeyListener
+    {
+        MainComponent& owner;
+        explicit ComputerKeysSwallow (MainComponent& o) : owner (o) {}
+        bool keyPressed (const juce::KeyPress& k, juce::Component*) override;
+    } computerKeysSwallow { *this };
     juce::TextButton keysBtn { "TECLADO" }, keysOctDown { "Oct -" }, keysOctUp { "Oct +" };
     juce::Label keysOctave;
     te::Track::Ptr keysTarget[128];

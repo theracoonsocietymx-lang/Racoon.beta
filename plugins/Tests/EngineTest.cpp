@@ -4,6 +4,9 @@
 #include "Biblioteca.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#if ! ENGINE_BADGER
+ #include "presets/PresetManager.h"
+#endif
 #include "ui/Pages.h"
 #include "dsp/FxChain.h"
 #if __has_include ("presets/LibraryKits.h")
@@ -77,6 +80,21 @@ int main()
             auto mf = File::getCurrentWorkingDirectory().getChildFile ("kick_probe.wav");
         }
         return 0;
+    }
+#endif
+#if ! ENGINE_BADGER
+    // a new Hamster has no pattern (the Init Kit only brings the sounds): it stays silent with the DAW playing
+    {
+        check (p.currentPresetName == "Init Kit", "Hamster abre con el Init Kit");
+        FakePlayHead h0;
+        p.setPlayHead (&h0);
+        AudioBuffer<float> b0 (p.getTotalNumOutputChannels(), 512);
+        float pk = 0.0f;
+        for (int k = 0; k < 200; ++k) { b0.clear(); MidiBuffer m; p.processBlock (b0, m); pk = jmax (pk, b0.getMagnitude (0, 512)); h0.ppq += 512.0 / 48000.0 * 2.0; }
+        p.setPlayHead (nullptr);
+        check (pk < 1.0e-4f, "Hamster nuevo no toca nada aunque el DAW esté en play (pico " + String (pk, 5) + ")");
+        // the rest of the tests use a kit with its patterns
+        p.presets().loadFactory (1);
     }
 #endif
     auto& a = p.automation;

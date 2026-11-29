@@ -470,6 +470,7 @@ MainComponent::MainComponent (Session& s)
     // the Mac menu bar asks for a command's target from the focused component: with the focus in a plugin's window
     // (or nowhere) it found none and greyed out Guardar, Nuevo, Abrir... Every command goes to this window
     commandManager.setFirstCommandTarget (this);
+    addKeyListener (&computerKeysSwallow);
     addKeyListener (commandManager.getKeyMappings());
     setWantsKeyboardFocus (true);
 
@@ -487,6 +488,16 @@ MainComponent::~MainComponent()
     session.removeChangeListener (this);
     session.removeListener (this);
     removeKeyListener (commandManager.getKeyMappings());
+    removeKeyListener (&computerKeysSwallow);
+}
+
+bool MainComponent::ComputerKeysSwallow::keyPressed (const KeyPress& k, Component*)
+{
+    auto& keys = owner.computerKeys;
+    if (! keys.isEnabled() || (keys.allowed && ! keys.allowed())) return false;
+    const auto mods = k.getModifiers();
+    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;   // Cmd+S and friends still work
+    return ComputerKeys::uses (k);
 }
 
 void MainComponent::changeListenerCallback (ChangeBroadcaster*) { editReplaced(); }

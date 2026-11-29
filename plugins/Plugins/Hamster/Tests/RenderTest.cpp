@@ -54,7 +54,7 @@ int main (int argc, char** argv)
             proc.setParamReal ("g_play", 0.0f);
             for (int k = 0; k < 40; ++k) { juce::MidiBuffer m; buf.clear(); proc.processBlock (buf, m); }
             rms = std::sqrt (rms / (total * 2.0));
-            const bool silent = pk < 0.05f;
+            const bool silent = pk < 0.05f && proc.presets().factoryName (i) != "Init Kit";   // the Init Kit has no pattern
             if (bad || silent || pk > 1.0f) ++failures;
             printf ("%2d %-34s peak %.3f rms %6.1f dB lufsI %6.1f cpu %5.1f%% %s\n", i, proc.presets().factoryName (i).toRawUTF8(), pk,
                     20.0 * std::log10 (std::max (rms, 1.0e-9)), proc.engine.loudness.integrated.load(), ms / 80.0, bad ? "NaN!" : (silent ? "SILENT" : ""));
