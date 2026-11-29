@@ -326,6 +326,8 @@ RacoonEditor::RacoonEditor (RacoonProcessor& p, EditorSpec s, std::unique_ptr<Co
 
 RacoonEditor::~RacoonEditor()
 {
+    // closing the window stops its own Play: nothing keeps sounding with the window gone (the song's play is the DAW's)
+    proc.setSeqPlaying (false);
     proc.onPresetLoaded = nullptr;
     setLookAndFeel (nullptr);
 }

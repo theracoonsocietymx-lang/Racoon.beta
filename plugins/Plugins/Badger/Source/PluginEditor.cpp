@@ -231,6 +231,8 @@ BassEngineEditor::BassEngineEditor (BassEngineProcessor& p)
 BassEngineEditor::~BassEngineEditor()
 {
     stopTimer();
+    // closing the window stops Badger's own PLAY (the sequence preview)
+    proc.seqPreview = false;
     proc.onPresetLoaded = nullptr;
     setLookAndFeel (nullptr);
     LookAndFeel::setDefaultLookAndFeel (nullptr);

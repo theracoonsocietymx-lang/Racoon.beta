@@ -270,6 +270,8 @@ DrumEngineEditor::DrumEngineEditor (DrumEngineProcessor& p)
 DrumEngineEditor::~DrumEngineEditor()
 {
     stopTimer();
+    // closing the window stops Hamster's own PLAY: the loop does not go on sounding with the window gone
+    if (auto* pl = proc.apvts.getParameter ("g_play")) pl->setValueNotifyingHost (0.0f);
     proc.onPresetLoaded = nullptr;
     setLookAndFeel (nullptr);
     LookAndFeel::setDefaultLookAndFeel (nullptr);
