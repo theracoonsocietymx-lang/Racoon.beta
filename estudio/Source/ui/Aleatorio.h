@@ -296,7 +296,10 @@ inline void bateriaReceta (const recetario::Receta& rc, const Opciones& o, juce:
     for (auto* p : rc.percs) if (! vacio (p)) perList.push_back (p);
     const char* perc = ! perList.empty() && rng.nextInt (100) < 45 ? elige (rng, perList) : "";
     const bool triplets = rc.tripletHats && rng.nextInt (100) < 30;
-    const double swing = juce::jlimit (0.0, 0.4, (double) rc.swing + (rc.swing > 0.0f ? (rng.nextFloat() - 0.5) * 0.06 : 0.0));
+    // the genre's swing, the same in every clip: the bass, the chords and the arp come late by exactly as much
+    // (before, each drum clip drew its own swing and the bass stayed straight, so kick and bass flammed)
+    const double swing = juce::jlimit (0.0, 0.4, (double) rc.swing);
+    if (rc.swing > 0.0f) rng.nextFloat();      // the draw the old random swing took: the same seed gives the same pattern
     const juce::String fills (rc.fills);
     auto fillOf = [&] { return fills.isEmpty() ? 5 : fills[rng.nextInt (fills.length())] - '0'; };
     auto percNote = [&] (char c)
@@ -462,8 +465,8 @@ inline void bajoReceta (const recetario::Receta& rc, const Opciones& o, juce::Ra
         { c.push_back ({ 14, 'p', 0 }); }
         for (size_t k = 0; k < c.size(); ++k)
         {
-            const double t = bar.start + c[k].step * step;
-            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * step : bar.start + total * step;
+            const double t = bar.start + c[k].step * step + (c[k].step % 2 ? step * rc.swing : 0.0);     // the drums' swing
+            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * step + (c[k + 1].step % 2 ? step * rc.swing : 0.0) : bar.start + total * step;
             const int root = place (bar.degree);
             int p = root;
             switch (c[k].c)
@@ -547,8 +550,8 @@ inline void arpegioReceta (const recetario::Receta& rc, const Opciones& o, juce:
         for (size_t k = 0; k < c.size(); ++k)
         {
             const int idx = juce::jlimit (0, 6, c[k].c - '0');
-            const double t = bar.start + c[k].step * 0.25;
-            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * 0.25 : bar.start + bar.length;
+            const double t = bar.start + c[k].step * 0.25 + (c[k].step % 2 ? 0.25 * rc.swing : 0.0);      // the drums' swing
+            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * 0.25 + (c[k + 1].step % 2 ? 0.25 * rc.swing : 0.0) : bar.start + bar.length;
             const double len = c[k].hold > 0 ? (c[k].hold + 1) * 0.25 * 0.95 : juce::jmin (0.25 * 0.85, (next - t) * 0.9) + (next - t > 0.3 ? 0.1 : 0.0);
             out.push_back ({ t, len, clampPitch (tones[(size_t) idx]), humanVel (rng, c[k].step % 4 == 0 ? 100 : (c[k].step % 2 == 0 ? 88 : 78), 4) });
         }

@@ -1457,7 +1457,16 @@ void MainComponent::randomAll()
         for (auto& x : StringArray::fromTokens (clips[i]->state.getProperty ("racoonHoldRows").toString(), ",", ""))
             if (x.isNotEmpty()) heldDrumNotes.insert (x.getIntValue());
         pianoRoll.setClip (clips[i]);
-        if (pianoRoll.generateRandom (std::nullopt, seed + i * 7919, true, false, false)) ++varied;
+        // the Kick and Groove channels of a block are one drum part split in two: the clips at the same place take
+        // the same seed, so the kick and the rest of the kit come from the same pattern (same fills, same bars)
+        int64 clipSeed = seed + i * 7919;
+        if (auto* t = clips[i]->getTrack())
+        {
+            const auto n = t->getName().toLowerCase();
+            if (n.startsWith ("hamster") && (n.contains ("kick") || n.contains ("groove")))
+                clipSeed = seed + 104729 + (int64) std::llround (clips[i]->getPosition().getStart().inSeconds() * 1000.0);
+        }
+        if (pianoRoll.generateRandom (std::nullopt, clipSeed, true, false, false)) ++varied;
     }
     pianoRoll.setClip (before);
 

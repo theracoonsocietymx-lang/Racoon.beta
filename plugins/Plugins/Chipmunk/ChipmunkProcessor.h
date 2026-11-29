@@ -50,7 +50,8 @@ public:
     struct RealInstrument { const char* id; int fallback; float a, d, s, r; };     // ADSR in ms, ms, %, ms
     static const std::vector<RealInstrument>& realInstruments();
     static constexpr int numPatches = 20;
-    void setAdsrFromPatch (int patchIndex);       // the envelope of Teclas, Pad, Pluck or Bajo into the ADSR knobs
+    void setAdsrFromPatch (int patchIndex);
+    static void patchEnvelope (int patchIndex, float* adsr);   // the envelope of a sound, for the ADSR knobs       // the envelope of Teclas, Pad, Pluck or Bajo into the ADSR knobs
     juce::uint32 lastRestore = 0;
     juce::AudioProcessorEditor* createEditor() override;
     void parameterChanged (const juce::String&, float) override;

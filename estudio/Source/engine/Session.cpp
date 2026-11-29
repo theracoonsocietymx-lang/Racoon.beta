@@ -241,6 +241,18 @@ bool Session::openProject (const File& file)
         return false;
 
     adopt (std::move (loaded), file, file.isAChildOf (appDataFolder()));
+    // projects from before: a Hamster that a clip plays stops running its own pattern under the song
+    for (auto* t : te::getAudioTracks (*edit))
+    {
+        bool hasNotes = false;
+        for (auto* c : t->getClips())
+            if (auto* mc = dynamic_cast<te::MidiClip*> (c)) hasNotes = hasNotes || mc->getSequence().getNumNotes() > 0;
+        if (auto* inst = instrumentOf (*t); hasNotes && inst != nullptr && Catalog::isRacoonPlugin (*inst, "Racoon Hamster"))
+            if (auto* ext = dynamic_cast<te::ExternalPlugin*> (inst))
+                if (auto* pi = ext->getAudioPluginInstance())
+                    for (auto* prm : pi->getParameters())
+                        if (prm->getName (64) == "Pattern follows the DAW") prm->setValueNotifyingHost (0.0f);
+    }
     edit->getUndoManager().clearUndoHistory();
     edit->resetChangedStatus();
     structureChanged();
@@ -463,6 +475,13 @@ te::AudioTrack* Session::addInstrumentTrack (const CatalogItem& item)
     t->state.setProperty (TrackKind::prop, TrackKind::instrument, nullptr);
     t->setColour (item.source == CatalogItem::Source::racoon ? Catalog::colourFor (item.name) : kLimon);
     t->pluginList.insertPlugin (plugin, 0, nullptr);
+    // in Racoon the clips play Hamster: its own pattern does not run under the song (with it on, a kit that brings
+    // patterns played them on top of the clips, out of step with them). Hamster's PLAY still plays it alone
+    if (Catalog::isRacoonPlugin (*plugin, "Racoon Hamster"))
+        if (auto* ext = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
+            if (auto* pi = ext->getAudioPluginInstance())
+                for (auto* prm : pi->getParameters())
+                    if (prm->getName (64) == "Pattern follows the DAW") prm->setValueNotifyingHost (0.0f);
     structureChanged();
     return t;
 }

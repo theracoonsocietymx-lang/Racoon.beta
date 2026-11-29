@@ -736,7 +736,43 @@ std::vector<FactoryPreset> Processor::factoryPresets() const
         { "Progresión menor con séptimas"_u, "Progresiones"_u, { { "chordmode", 4 }, { "scale", 1 }, { "key", 9 }, { "chordsize", 1 },
                                                                  { "prog1", 0 }, { "prog2", 5 }, { "prog3", 2 }, { "prog4", 6 }, { "prog5", 3 }, { "prog6", 0 }, { "prog7", 4 }, { "prog8", 4 } } },
     };
+    // every preset plays with a sound of its own (before, all of them played Teclas), with that sound's envelope
+    auto withSound = [] (FactoryPreset& fp, int patch)
+    {
+        float v[4];
+        patchEnvelope (patch, v);
+        fp.values.push_back ({ "ownsound", 1.0f });
+        fp.values.push_back ({ "ownpatch", (float) patch });
+        const char* ids[] { "adsr_a", "adsr_d", "adsr_s", "adsr_r" };
+        for (int k = 0; k < 4; ++k) fp.values.push_back ({ ids[k], v[k] });
+    };
+    // Inicial, Séptimas abiertas, Novenas de house, Stab menor 7, Strum, Arpegio 1/16, Péndulo, Al azar, Ratchets,
+    // Corcheas con swing, I-V-vi-IV, menor con séptimas
+    const int sound[] { 0, 5, 10, 7, 17, 2, 6, 9, 7, 5, 11, 1 };
+    for (size_t k = 0; k < p.size() && k < std::size (sound); ++k) withSound (p[k], sound[k]);
+    // and the twenty sounds, one preset each, to hear them from the preset list
+    const auto names = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("ownpatch"))->choices;
+    for (int i = 0; i < numPatches; ++i)
+    {
+        FactoryPreset fp { names[i], "Sonidos", {} };
+        withSound (fp, i);
+        p.push_back (fp);
+    }
     return p;
+}
+
+// the envelope a sound brings to the ADSR knobs (ms, ms, %, ms)
+void Processor::patchEnvelope (int patchIndex, float* v)
+{
+    if (patchIndex >= 10)
+    {
+        const auto& ri = realInstruments()[(size_t) juce::jlimit (0, (int) realInstruments().size() - 1, patchIndex - 10)];
+        v[0] = ri.a; v[1] = ri.d; v[2] = ri.s; v[3] = ri.r;
+        return;
+    }
+    const PreviewSound::Patch patches[] { PreviewSound::Patch::keys, PreviewSound::Patch::pad, PreviewSound::Patch::pluck, PreviewSound::Patch::bass,
+        PreviewSound::Patch::organ, PreviewSound::Patch::epiano, PreviewSound::Patch::bell, PreviewSound::Patch::supersaw, PreviewSound::Patch::strings, PreviewSound::Patch::marimba };
+    PreviewSound::patchEnvelope (patches[juce::jlimit (0, 9, patchIndex)], v[0], v[1], v[2], v[3]);
 }
 
 // ===================================================================== example for Play
