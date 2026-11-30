@@ -5,7 +5,7 @@
 namespace racoon::ui
 {
 // "Crear la rola completa": how long the song lasts, the sections it will have (drawn to scale, with the minute
-// where each one starts), what the selection holds, and the two extras (transitions, the high-pass on the master).
+// where each one starts) and what the selection holds. The loop is only copied and stripped: nothing is added.
 class SongMakerPanel : public juce::Component
 {
 public:
@@ -31,9 +31,7 @@ private:
     double start, end;
     juce::StringArray found;
     juce::Slider minutes;
-    juce::ToggleButton transitions { "Transiciones: riser antes de cada drop, impacto al entrar, bajada al breakdown" },
-                       sweep { "Barrido de graves en el master: sin graves en el breakdown, filtro que abre en los build-ups" };
     juce::TextButton createButton { "CREAR LA ROLA" }, cancelButton { "CANCELAR" };
-    juce::Rectangle<int> planArea, foundArea;
+    juce::Rectangle<int> planArea, foundArea, howArea;
 };
 }

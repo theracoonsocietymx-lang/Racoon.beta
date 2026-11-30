@@ -18,6 +18,11 @@ Colour colourFor (arranger::Part p)
         case arranger::Part::build2:    return Brand::limon.withAlpha (0.75f);
         case arranger::Part::drop2:     return Brand::rosa.brighter (0.2f);
         case arranger::Part::outro:     return Brand::menta.withAlpha (0.4f);
+        case arranger::Part::verse:     return Brand::hielo.withAlpha (0.6f);
+        case arranger::Part::lift:      return Brand::limon.withAlpha (0.6f);
+        case arranger::Part::chorus:    return Brand::rosa;
+        case arranger::Part::bridge:    return Brand::hielo.withAlpha (0.4f);
+        case arranger::Part::ending:    return Brand::menta.withAlpha (0.4f);
     }
     return C::ash;
 }
@@ -29,29 +34,25 @@ SongMakerPanel::SongMakerPanel (Session& s, Array<te::AudioTrack*> t, double a, 
     found = arranger::describe (session, tracks, start, end);
     const double bpm = session.getBpm();
     const double lo = arranger::minutesForBars (arranger::minBars(), bpm), hi = arranger::minutesForBars (arranger::maxBars(), bpm);
-    const double step = arranger::minutesForBars (arranger::phraseBars, bpm);
     minutes.setSliderStyle (Slider::LinearHorizontal);
     minutes.setRange (lo, hi, 0.0);
     minutes.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
-    minutes.setDoubleClickReturnValue (true, arranger::minutesForBars (224, bpm));
-    minutes.onValueChange = [this, step, lo]
+    minutes.setDoubleClickReturnValue (true, arranger::minutesForBars (128, bpm));
+    minutes.onValueChange = [this]
     {
-        // whole phrases only: the knob jumps 8 bars at a time
-        const double snapped = lo + std::round ((minutes.getValue() - lo) / step) * step;
+        // only the lengths the shape allows: 64, 88, 128, 168 or 208 bars
+        const double bpmNow = session.getBpm();
+        const double snapped = arranger::minutesForBars (arranger::barsForMinutes (minutes.getValue(), bpmNow), bpmNow);
         if (std::abs (snapped - minutes.getValue()) > 1.0e-9) minutes.setValue (snapped, dontSendNotification);
         repaint();
     };
-    setMinutes (arranger::minutesForBars (224, bpm));
+    setMinutes (arranger::minutesForBars (128, bpm));
     addAndMakeVisible (minutes);
-    transitions.setToggleState (true, dontSendNotification);
-    sweep.setToggleState (true, dontSendNotification);
-    addAndMakeVisible (transitions);
-    addAndMakeVisible (sweep);
     addAndMakeVisible (createButton);
     addAndMakeVisible (cancelButton);
     createButton.onClick = [this] { accept(); };
     cancelButton.onClick = [this] { if (onClose) onClose(); };
-    setSize (760, 520);
+    setSize (760, 470);
 }
 
 int SongMakerPanel::totalBars() const
@@ -68,8 +69,6 @@ arranger::Result SongMakerPanel::create()
 {
     arranger::Options o;
     o.totalBars = totalBars();
-    o.transitions = transitions.getToggleState();
-    o.sweep = sweep.getToggleState();
     return arranger::build (session, tracks, start, end, o);
 }
 
@@ -96,10 +95,8 @@ void SongMakerPanel::resized()
     buttons.removeFromRight (10);
     cancelButton.setBounds (buttons.removeFromRight (120));
     r.removeFromBottom (12);
-    sweep.setBounds (r.removeFromBottom (24));
-    r.removeFromBottom (4);
-    transitions.setBounds (r.removeFromBottom (24));
-    r.removeFromBottom (10);
+    howArea = r.removeFromBottom (36);
+    r.removeFromBottom (8);
     foundArea = r;
 }
 
@@ -156,6 +153,13 @@ void SongMakerPanel::paint (Graphics& g)
     for (auto& f : found) text << "· " << f << "\n";
     if (found.isEmpty()) text = String::fromUTF8 ("Nada: la selección no tiene notas ni audio.");
     g.drawFittedText (::racoon::i18n::tr (text), fa.reduced (0, 2), Justification::topLeft, jmax (1, fa.getHeight() / 17));
+
+    g.setColour (S::inkSoft);
+    g.setFont (Fonts::body (12.5f));
+    g.drawFittedText (::racoon::i18n::tr (String::fromUTF8 ("Tu loop se copia hasta el final y no se le agrega nada. Intro con acordes y hats, en el verso entran bombo y bajo, "
+                                                            "la subida corta el bombo sus dos últimos compases, el estribillo lleva todo, el puente quita bombo y bajo "
+                                                            "y el final saca una capa a la vez hasta que queda un solo sonido.")),
+                      howArea, Justification::topLeft, 3);
 }
 
 bool SongMakerPanel::show (Session& s, Array<te::AudioTrack*> tracks, double a, double b,

@@ -42,7 +42,8 @@ Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
     }
 
     arranger::Options o;
-    o.totalBars = jlimit (arranger::minBars(), arranger::maxBars(), totalBars);
+    o.forma = arranger::Forma::dj;
+    o.totalBars = jlimit (arranger::minBars (arranger::Forma::dj), arranger::maxBars (arranger::Forma::dj), totalBars);
     o.soloBateriaEnBordes = true;
     const auto res = arranger::build (*this, tracks, 0.0, 16.0, o);
     if (! res.ok) { r.texto = res.message; return r; }

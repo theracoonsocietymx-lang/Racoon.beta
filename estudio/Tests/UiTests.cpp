@@ -2157,7 +2157,8 @@ int runUiTests (Session& s, const File& out)
                 panel->accept();
                 pump (800);
                 int markers = s.getEdit().getMarkerManager().getMarkers().size();
-                check (markers == 7, "la rola queda en la maqueta con sus 7 secciones marcadas en la regla");
+                const int expected = (int) arranger::plan (panel->totalBars()).size();
+                check (markers == expected, "la rola queda en la maqueta con sus " + String (expected) + " secciones marcadas en la regla");
                 mc.invokeDirectly (ui::MainComponent::viewZoomFit, false);
                 pump (400);
                 shot (mc, shots.getChildFile ("23_rola_completa_en_la_maqueta.png"));
@@ -2178,7 +2179,7 @@ int runUiTests (Session& s, const File& out)
             {
                 p2->accept();
                 pump (800);
-                check (s.getEdit().getMarkerManager().getMarkers().size() == 7, "y arma la rola con sus 7 secciones");
+                check (s.getEdit().getMarkerManager().getMarkers().size() == 11, "y arma la rola de 128 compases con sus 11 secciones");
             }
         }
 

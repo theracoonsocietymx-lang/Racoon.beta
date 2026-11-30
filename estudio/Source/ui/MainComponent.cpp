@@ -31,7 +31,7 @@ public:
         setupGlyph (metro, String::fromUTF8 ("Metrónomo"), [this] { s.setMetronome (! s.isMetronomeOn()); });
         setupGlyph (undo, String::fromUTF8 ("Deshacer (Cmd+Z)"), [this] { owner.commandManager.invokeDirectly (editUndo, false); });
         setupGlyph (redo, String::fromUTF8 ("Rehacer (Cmd+Mayús+Z)"), [this] { owner.commandManager.invokeDirectly (editRedo, false); });
-        setupGlyph (makeSongBtn, String::fromUTF8 ("Crear la rola completa: tu loop se vuelve una canción con intro, build-up, drop, breakdown y outro. "
+        setupGlyph (makeSongBtn, String::fromUTF8 ("Crear la rola completa: tu loop se vuelve una canción con intro, verso, subida, estribillo, puente y final, solo quitando capas. "
                                                    "Usa lo que selecciones; sin selección, los compases donde más canales suenan (Cmd+Mayús+R)"),
                     [this] { owner.commandManager.invokeDirectly (editMakeSong, false); });
         setupGlyph (browserBtn, String::fromUTF8 ("Mostrar u ocultar el navegador (Cmd+1)"), [this] { owner.commandManager.invokeDirectly (viewBrowser, false); });

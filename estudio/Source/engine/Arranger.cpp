@@ -23,14 +23,35 @@ int longCap (Part p) { return p == Part::breakdown || p == Part::drop || p == Pa
 const Part growOrder[] = { Part::drop, Part::drop2, Part::intro, Part::outro, Part::breakdown, Part::build, Part::build2 };
 }
 
-int minBars() { int t = 0; for (auto& r : ranges) t += r.lo; return t; }
-int maxBars() { int t = 0; for (auto& r : ranges) t += longCap (r.part); return t; }
+std::vector<int> fiestaLengths()
+{
+    // 64: intro 8, verso 16, subida 8, estribillo 16, puente 8, final 8. Then a subida and an estribillo after the
+    // puente (+24), then one more verso, subida and estribillo each time (+40)
+    return { 64, 88, 128, 168, 208 };
+}
 
-int barsForMinutes (double minutes, double bpm)
+int minBars (Forma f)
+{
+    if (f == Forma::fiesta) return fiestaLengths().front();
+    int t = 0; for (auto& r : ranges) t += r.lo; return t;
+}
+int maxBars (Forma f)
+{
+    if (f == Forma::fiesta) return fiestaLengths().back();
+    int t = 0; for (auto& r : ranges) t += longCap (r.part); return t;
+}
+
+int barsForMinutes (double minutes, double bpm, Forma f)
 {
     const double bars = minutes * bpm / bpb;
+    if (f == Forma::fiesta)
+    {
+        int best = fiestaLengths().front();
+        for (int l : fiestaLengths()) if (std::abs (l - bars) < std::abs (best - bars)) best = l;
+        return best;
+    }
     const int whole = (int) std::round (bars / phraseBars) * phraseBars;
-    return jlimit (minBars(), maxBars(), whole);
+    return jlimit (minBars (f), maxBars (f), whole);
 }
 
 double minutesForBars (int bars, double bpm) { return bars * bpb / jmax (1.0, bpm); }
@@ -52,13 +73,45 @@ String partName (Part p)
         case Part::build2:    return "Build-up 2";
         case Part::drop2:     return "Drop 2";
         case Part::outro:     return "Outro";
+        case Part::verse:     return "Verso";
+        case Part::lift:      return "Subida";
+        case Part::chorus:    return "Estribillo";
+        case Part::bridge:    return "Puente";
+        case Part::ending:    return "Final";
     }
     return {};
 }
 
-std::vector<Section> plan (int totalBars)
+namespace
 {
-    totalBars = jlimit (minBars(), maxBars(), (totalBars / phraseBars) * phraseBars);
+std::vector<Section> planFiesta (int totalBars)
+{
+    int total = fiestaLengths().front();
+    for (int l : fiestaLengths()) if (l <= totalBars) total = l;
+    const int extraCycles = total >= 128 ? (total - 88) / 40 : 0;     // verso, subida, estribillo again before the puente
+    const bool afterBridge = total >= 88;                              // a subida and an estribillo after the puente
+    std::vector<Section> out;
+    int bar = 0;
+    std::map<Part, int> seen;
+    auto add = [&] (Part p, int bars)
+    {
+        const int n = ++seen[p];
+        out.push_back ({ p, partName (p) + (n > 1 ? " " + String (n) : String()), bar, bars });
+        bar += bars;
+    };
+    add (Part::intro, 8);
+    for (int c = 0; c <= extraCycles; ++c) { add (Part::verse, 16); add (Part::lift, 8); add (Part::chorus, 16); }
+    add (Part::bridge, 8);
+    if (afterBridge) { add (Part::lift, 8); add (Part::chorus, 16); }
+    add (Part::ending, 8);
+    return out;
+}
+}
+
+std::vector<Section> plan (int totalBars, Forma f)
+{
+    if (f == Forma::fiesta) return planFiesta (totalBars);
+    totalBars = jlimit (minBars (Forma::dj), maxBars (Forma::dj), (totalBars / phraseBars) * phraseBars);
     std::map<Part, int> len;
     int sum = 0;
     for (auto& r : ranges) { len[r.part] = r.lo; sum += r.lo; }
@@ -194,8 +247,39 @@ bool activeIn (Role r, Part part, int p, int n)
                 case Role::chords: return n >= 3 && p == 0;
                 default: return false;
             }
+        default: return activeInFiesta (r, part, p * phraseBars, n * phraseBars);
     }
     return false;
+}
+
+namespace
+{
+bool isHarmony (Role r) { return r == Role::pad || r == Role::chords; }
+bool isHats (Role r)    { return r == Role::hats || r == Role::openHat; }
+}
+
+bool activeInFiesta (Role r, Part part, int bar, int bars)
+{
+    const bool introLayer = isHarmony (r) || isHats (r);
+    const bool verseLayer = introLayer || r == Role::kick || r == Role::bass;
+    switch (part)
+    {
+        case Part::intro:  return introLayer;                                   // only the chords and the hats
+        case Part::verse:  return verseLayer;                                   // the kick and the bass come in
+        case Part::lift:   return verseLayer && ! (r == Role::kick && bar >= bars - 2);   // the gap that makes you want it
+        case Part::chorus: return true;                                         // everything, with the melody
+        case Part::bridge: return r != Role::kick && r != Role::bass;          // the kick and the bass out
+        case Part::ending: return true;                                         // one by one, in build()
+        default:           return false;
+    }
+}
+
+const std::vector<Role>& fiestaExitOrder()
+{
+    static const std::vector<Role> order { Role::lead, Role::voice, Role::choir, Role::conga, Role::toms, Role::bell, Role::perc,
+                                           Role::incidental, Role::ride, Role::crash, Role::rim, Role::shaker, Role::snare, Role::clap,
+                                           Role::other, Role::texture, Role::bass, Role::kick, Role::openHat, Role::hats, Role::pad, Role::chords };
+    return order;
 }
 
 namespace
@@ -593,7 +677,7 @@ void setPlain (te::Plugin& p, const String& id, float v)
 // ===================================================================================================== describe
 namespace
 {
-void analyse (Session& s, std::vector<Plan>& plans, const Array<te::AudioTrack*>& tracks, double start, double end, int L)
+void analyse (Session& s, std::vector<Plan>& plans, const Array<te::AudioTrack*>& tracks, double start, double end, int L, bool dj = true)
 {
     auto& ts = s.getEdit().tempoSequence;
     for (auto* t : tracks)
@@ -619,7 +703,8 @@ void analyse (Session& s, std::vector<Plan>& plans, const Array<te::AudioTrack*>
         // one-off hits: a sound of the kit (not the backbone) that appears in less than a quarter of the bars.
         // They are not looped: the song plays them at the end of phrases, where an incidental belongs
         std::set<int> rare;
-        if (p.kind == Kind::drums && L >= 4)
+        // (Forma::fiesta keeps them where the loop has them: the loop is the song)
+        if (dj && p.kind == Kind::drums && L >= 4)
         {
             std::map<int, std::set<int>> barsOf;
             for (auto& n : notes) barsOf[n.pitch].insert (jlimit (0, L - 1, (int) std::floor (n.beat / bpb + 1.0e-9)));
@@ -642,7 +727,7 @@ void analyse (Session& s, std::vector<Plan>& plans, const Array<te::AudioTrack*>
         if (p.kind == Kind::drums)
         {
             // the incidentals, bar by bar
-            if (p.loop.count (Role::incidental))
+            if (dj && p.loop.count (Role::incidental))
                 for (auto& bar : p.loop[Role::incidental]) if (! bar.empty()) p.incidentals.push_back (bar);
             // the loop's fill: a bar with clearly more snare, clap and tom hits than the others
             std::vector<int> busy ((size_t) L, 0);
@@ -679,19 +764,19 @@ String describePlan (const Plan& p)
 }
 }
 
-StringArray describe (Session& s, const Array<te::AudioTrack*>& tracks, double a, double b)
+StringArray describe (Session& s, const Array<te::AudioTrack*>& tracks, double a, double b, Forma f)
 {
     StringArray out;
     a = std::floor (a / bpb + 1.0e-6) * bpb;
     b = jmax (a + bpb, std::ceil (b / bpb - 1.0e-6) * bpb);
     std::vector<Plan> plans;
-    analyse (s, plans, tracks, a, b, jmax (1, (int) std::round ((b - a) / bpb)));
+    analyse (s, plans, tracks, a, b, jmax (1, (int) std::round ((b - a) / bpb)), f == Forma::dj);
     for (auto& p : plans) out.add (describePlan (p));
     return out;
 }
 
 // ======================================================================================================== build
-Result build (Session& s, const Array<te::AudioTrack*>& selected, double startBeat, double endBeat, const Options& o)
+static Result buildDj (Session& s, const Array<te::AudioTrack*>& selected, double startBeat, double endBeat, const Options& o)
 {
     Result res;
     auto& edit = s.getEdit();
@@ -724,7 +809,7 @@ Result build (Session& s, const Array<te::AudioTrack*>& selected, double startBe
         }
     s.setClipboard (userClipboard);
 
-    const auto sections = plan (o.totalBars);
+    const auto sections = plan (o.totalBars, Forma::dj);
     res.sections = sections;
     const int total = sections.back().startBar + sections.back().bars;
     const double songEnd = startBeat + total * bpb;
@@ -1097,5 +1182,230 @@ Result build (Session& s, const Array<te::AudioTrack*>& selected, double startBe
     res.message = String::fromUTF8 ("Rola de ") + String (total) + String::fromUTF8 (" compases (") + clock (minutesForBars (total, s.getBpm()) * 60.0)
                 + String::fromUTF8 (") hecha con un loop de ") + String (L) + (L == 1 ? String::fromUTF8 (" compás.") : String::fromUTF8 (" compases."));
     return res;
+}
+
+// ============================================================================== Forma::fiesta: the loop is the song
+// Duplicated to the end of the song, nothing added: each section only takes layers away (activeInFiesta), and the
+// final takes them out one at a time until a single sound is left.
+static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, double startBeat, double endBeat, const Options& o)
+{
+    Result res;
+    auto& edit = s.getEdit();
+    auto& ts = edit.tempoSequence;
+    startBeat = std::floor (startBeat / bpb + 1.0e-6) * bpb;
+    endBeat = jmax (startBeat + bpb, std::ceil (endBeat / bpb - 1.0e-6) * bpb);
+    const int L = jmax (1, (int) std::round ((endBeat - startBeat) / bpb));
+    res.loopBars = L;
+    res.startBeat = startBeat;
+
+    std::vector<Plan> plans;
+    analyse (s, plans, selected, startBeat, endBeat, L, false);
+    if (plans.empty())
+    {
+        res.message = String::fromUTF8 ("La selección no tiene notas ni audio. Selecciona unos compases con clips (arrastra sobre la maqueta) y vuelve a intentar.");
+        return res;
+    }
+    res.harmonicBars = harmonicPeriod (plans, L);
+    for (auto& p : plans) res.found.add (describePlan (p));
+
+    const auto userClipboard = s.getClipboard();
+    for (auto& p : plans)
+        if (p.isAudio)
+        {
+            s.copyRange ({ p.track }, startBeat, endBeat);
+            p.audio = s.getClipboard();
+        }
+    s.setClipboard (userClipboard);
+
+    const auto sections = plan (o.totalBars, Forma::fiesta);
+    res.sections = sections;
+    const int total = sections.back().startBar + sections.back().bars;
+    const double songEnd = startBeat + total * bpb;
+    auto* um = &edit.getUndoManager();
+    um->beginNewTransaction();
+
+    // the layers the loop has (a role on a channel: the chords of Chipmunk and the chords of Ferret are two), and the
+    // bar of the final where each one leaves: in the order of fiestaExitOrder, the last one plays to the end alone.
+    // With 8 bars and 4 layers: out at bars 2, 4 and 6, the last alone for two
+    std::vector<Role> present;
+    std::vector<std::pair<int, Role>> layers;       // plan index, role
+    for (auto r : fiestaExitOrder())
+    {
+        bool has = false;
+        for (int k = 0; k < (int) plans.size(); ++k)
+        {
+            auto& p = plans[(size_t) k];
+            if (p.isAudio ? p.role == r : p.loop.count (r) > 0) { has = true; layers.push_back ({ k, r }); }
+        }
+        if (has) present.push_back (r);
+    }
+    // a loop with no chords and no hats would leave the intro silent: then the intro is the verso's layers, and a
+    // loop with none of those either plays whole from the start
+    auto hasAny = [&] (std::function<bool (Role)> f) { for (auto r : present) if (f (r)) return true; return false; };
+    const bool introEmpty = ! hasAny ([] (Role r) { return activeInFiesta (r, Part::intro, 0, 8); });
+    const bool verseEmpty = ! hasAny ([] (Role r) { return activeInFiesta (r, Part::verse, 0, 16); });
+    std::map<std::pair<int, Role>, int> leaves;
+    {
+        const int n = (int) layers.size();
+        int endingBars = 8;
+        for (auto& sec : sections) if (sec.part == Part::ending) endingBars = sec.bars;
+        for (int k = 0; k < n; ++k)
+        {
+            int at = k == n - 1 ? endingBars : (int) std::floor ((double) (k + 1) * endingBars / n);
+            if (endingBars / jmax (1, n) >= 2) at -= at % 2;        // whole pairs of bars when there is room
+            leaves[layers[(size_t) k]] = jlimit (1, endingBars, at);
+        }
+        if (n > 0) leaves[layers.back()] = endingBars;
+        for (int k = 0; k < n - 1; ++k) leaves[layers[(size_t) k]] = jmin (leaves[layers[(size_t) k]], endingBars - 1);
+    }
+    auto sounds = [&] (int planIndex, Role r, const Section& sec, int b)
+    {
+        Part part = sec.part;
+        if (part == Part::intro && introEmpty) part = verseEmpty ? Part::chorus : Part::verse;
+        if ((part == Part::verse || part == Part::lift) && verseEmpty) part = Part::chorus;
+        if (part == Part::ending) { auto it = leaves.find ({ planIndex, r }); return b < (it != leaves.end() ? it->second : sec.bars); }
+        return activeInFiesta (r, part, b, sec.bars);
+    };
+
+    for (int pi = 0; pi < (int) plans.size(); ++pi)
+    {
+        auto& p = plans[(size_t) pi];
+        p.on.assign ((size_t) total, false);
+        if (p.isAudio) continue;
+        for (auto& sec : sections)
+            for (int b = 0; b < sec.bars; ++b)
+            {
+                const int song = sec.startBar + b, i = song % L;
+                const double bar0 = song * bpb;
+                for (auto& [role, bars] : p.loop)
+                {
+                    if (! sounds (pi, role, sec, b)) continue;
+                    // the loop's own fill (the bar of snare, clap and toms) does not play: the plain bar at the same
+                    // place of the loop does, or a 4-bar loop would play a fill every 4 bars. The build into the
+                    // estribillo is the subida's gap without kick, nothing else
+                    int src = i;
+                    const bool fillRole = role == Role::snare || role == Role::clap || role == Role::toms;
+                    const bool isFill = fillRole && std::find (p.fillBars.begin(), p.fillBars.end(), i) != p.fillBars.end();
+                    if (isFill)
+                    {
+                        src = -1;
+                        for (int j = 0; j < L && src < 0; ++j)
+                            if (std::find (p.fillBars.begin(), p.fillBars.end(), j) == p.fillBars.end() && j % jmin (L, 4) == i % jmin (L, 4) && ! bars[(size_t) j].empty())
+                                src = j;
+                        for (int j = 0; j < L && src < 0; ++j)
+                            if (std::find (p.fillBars.begin(), p.fillBars.end(), j) == p.fillBars.end() && ! bars[(size_t) j].empty()) src = j;
+                        if (src < 0) continue;
+                    }
+                    for (auto& n : bars[(size_t) src]) p.out.push_back ({ bar0 + n.beat, n.len, n.pitch, n.vel });
+                    p.on[(size_t) song] = true;
+                }
+            }
+    }
+
+    // out with what was there (and what an older run of the song maker added), in with the song
+    Array<te::AudioTrack*> touched;
+    for (auto& p : plans) touched.add (p.track);
+    s.deleteRange (touched, startBeat, songEnd);
+    for (auto* t : te::getAudioTracks (edit))
+        if ((bool) t->state.getProperty (fxTrackProp)) s.deleteRange ({ t }, startBeat, songEnd);
+    for (auto* p : edit.getMasterPluginList())
+        if ((bool) p->state.getProperty (sweepProp)) { p->deleteFromParent(); break; }
+
+    for (auto& p : plans)
+    {
+        if (p.isAudio) continue;
+        std::sort (p.out.begin(), p.out.end(), [] (const N& a, const N& b) { return a.beat < b.beat; });
+        for (auto& sec : sections)
+        {
+            int b = 0;
+            while (b < sec.bars)
+            {
+                if (! p.on[(size_t) (sec.startBar + b)]) { ++b; continue; }
+                int e = b;
+                while (e < sec.bars && p.on[(size_t) (sec.startBar + e)]) ++e;
+                const double c0 = (sec.startBar + b) * bpb, c1 = (sec.startBar + e) * bpb;
+                if (auto* clip = s.createMidiClip (*p.track, { te::BeatPosition::fromBeats (startBeat + c0), te::BeatPosition::fromBeats (startBeat + c1) }, sec.name))
+                {
+                    auto& seq = clip->getSequence();
+                    for (auto& n : p.out)
+                    {
+                        if (n.beat < c0 - 1.0e-6 || n.beat >= c1 - 1.0e-6) continue;
+                        const double len = jmax (0.05, jmin (n.len, c1 - n.beat));
+                        seq.addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - c0), te::BeatDuration::fromBeats (len), n.vel, 0, um);
+                    }
+                }
+                b = e;
+            }
+        }
+    }
+
+    // audio channels: the selection's audio, again and again where its layer sounds, cut at the edges
+    for (int pi = 0; pi < (int) plans.size(); ++pi)
+    {
+        auto& p = plans[(size_t) pi];
+        if (! p.isAudio) continue;
+        std::vector<bool> on ((size_t) total, false);
+        for (auto& sec : sections)
+            for (int b = 0; b < sec.bars; ++b) on[(size_t) (sec.startBar + b)] = sounds (pi, p.role, sec, b);
+        int b = 0;
+        while (b < total)
+        {
+            if (! on[(size_t) b]) { ++b; continue; }
+            int e = b;
+            while (e < total && on[(size_t) e]) ++e;
+            const double r0 = b * bpb, r1 = e * bpb;
+            for (int k = b / L; k * L < e; ++k)
+            {
+                const double w0 = k * L * bpb;
+                for (auto& piece : p.audio.pieces)
+                {
+                    auto n = piece.state.createCopy();
+                    te::EditItemID::remapIDs (n, nullptr, edit);
+                    const auto id = te::EditItemID::fromID (n);
+                    p.track->state.appendChild (n, um);
+                    auto c = p.track->findClipForID (id);
+                    if (c == nullptr) continue;
+                    const double a = w0 + piece.startBeat;
+                    c->setStart (ts.toTime (te::BeatPosition::fromBeats (startBeat + a)), false, true);
+                    const double ce = ts.toBeats (c->getPosition().getEnd()).inBeats() - startBeat;
+                    if (ce <= r0 + 1.0e-6 || a >= r1 - 1.0e-6) { c->removeFromParent(); continue; }
+                    if (a < r0) c->setStart (ts.toTime (te::BeatPosition::fromBeats (startBeat + r0)), true, false);
+                    if (ce > r1) c->setEnd (ts.toTime (te::BeatPosition::fromBeats (startBeat + r1)), true);
+                    c->setName (p.track->getName());
+                }
+            }
+            b = e;
+        }
+    }
+
+    // a marker on the ruler at the start of every section
+    {
+        auto& mm = edit.getMarkerManager();
+        const auto m0 = ts.toTime (te::BeatPosition::fromBeats (startBeat)), m1 = ts.toTime (te::BeatPosition::fromBeats (songEnd));
+        for (auto& mk : mm.getMarkers())
+            if (mk->getPosition().getStart() >= m0 - te::TimeDuration::fromSeconds (0.001) && mk->getPosition().getStart() < m1)
+                mk->removeFromParent();
+        int number = mm.getMarkers().size();
+        for (auto& sec : sections)
+        {
+            const auto t0 = ts.toTime (te::BeatPosition::fromBeats (startBeat + sec.startBar * bpb));
+            const auto t1 = ts.toTime (te::BeatPosition::fromBeats (startBeat + (sec.startBar + sec.bars) * bpb));
+            if (auto mk = mm.createMarker (++number, t0, t1 - t0, nullptr))
+                mk->setName (sec.name);
+        }
+    }
+
+    s.setLooping (false);
+    s.getTransport().setPosition (ts.toTime (te::BeatPosition::fromBeats (startBeat)));
+    res.ok = true;
+    res.message = String::fromUTF8 ("Rola de ") + String (total) + String::fromUTF8 (" compases (") + clock (minutesForBars (total, s.getBpm()) * 60.0)
+                + String::fromUTF8 (") hecha con un loop de ") + String (L) + (L == 1 ? String::fromUTF8 (" compás") : String::fromUTF8 (" compases"))
+                + String::fromUTF8 (", sin agregarle nada: cada sección solo quita capas.");
+    return res;
+}
+
+Result build (Session& s, const Array<te::AudioTrack*>& selected, double startBeat, double endBeat, const Options& o)
+{
+    return o.forma == Forma::dj ? buildDj (s, selected, startBeat, endBeat, o) : buildFiesta (s, selected, startBeat, endBeat, o);
 }
 }

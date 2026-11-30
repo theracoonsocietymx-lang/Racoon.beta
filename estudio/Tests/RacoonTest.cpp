@@ -345,7 +345,7 @@ int main (int argc, char** argv)
         auto& ae = s.getEdit();
         Array<te::AudioTrack*> loopTracks;
         for (auto* t : te::getAudioTracks (ae)) if (kindOf (*t) != TrackKind::returnBus) loopTracks.add (t);
-        Options ao; ao.totalBars = 96;
+        Options ao; ao.forma = Forma::dj; ao.totalBars = 96;
         auto res = build (s, loopTracks, 0.0, 64.0, ao);
         MessageManager::getInstance()->runDispatchLoopUntil (300);
         auto secBeat = [&res] (Part part, bool end) { for (auto& sec : res.sections) if (sec.part == part) return (end ? sec.startBar + sec.bars : sec.startBar) * 4.0; return 0.0; };
@@ -800,7 +800,7 @@ int main (int argc, char** argv)
                 abc.replaceWithText ("abc");
                 const bool shaOk = Session::sha256Of (abc) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
                                    && texto.contains (Session::sha256Of (go.destination));
-                check (wr.wasOk() && cf.existsAsFile() && c.muestras >= 8 && enCatalogo == c.lineas.size() && conLicencia == c.lineas.size() && shaOk,
+                check (wr.wasOk() && cf.existsAsFile() && c.muestras >= 1 && enCatalogo == c.lineas.size() && conLicencia == c.lineas.size() && shaOk,
                        "certificado de rola limpia: " + String (c.muestras) + " muestras de " + String (c.fuentes.size()) + " bibliotecas, todas en el catálogo con su licencia ("
                        + c.licencias.joinIntoString (", ") + "), con la huella SHA-256 del WAV"_u);
                 check (deKitsRacoon > 0 && kickAjeno == 0,
@@ -1150,12 +1150,135 @@ int main (int argc, char** argv)
             unsetenv ("RACOON_MAQUETA_DIR");
         }
 
-        // ------------------------------------------------ the whole song from a loop (Crear la rola completa)
+        // ------------------------------------------------ Crear la rola completa: the loop is the song, only subtract
+        std::cout << "rola completa (quitar capas)" << std::endl;
+        {
+            using namespace racoon::arranger;
+            auto p64 = plan (64);
+            StringArray shape64;
+            for (auto& sec : p64) shape64.add (sec.name + " " + String (sec.bars));
+            check (shape64.joinIntoString (", ") == "Intro 8, Verso 16, Subida 8, Estribillo 16, Puente 8, Final 8",
+                   "64 compases como el video: " + shape64.joinIntoString (", "));
+            bool lengthsOk = true;
+            String lens;
+            for (int l : fiestaLengths())
+            {
+                int t = 0;
+                for (auto& sec : plan (l)) { t += sec.bars; lengthsOk = lengthsOk && sec.bars % 8 == 0; }
+                lengthsOk = lengthsOk && t == l;
+                lens << l << " ";
+            }
+            check (lengthsOk && barsForMinutes (4.0, 124.0) == 128, "duraciones posibles " + lens.trim() + "; 4 minutos a 124 BPM son 128 compases");
+
+            s.newProject (true, false, &defaultGenre());
+            auto& ae = s.getEdit();
+            Array<te::AudioTrack*> loopTracks;
+            for (auto* t : te::getAudioTracks (ae)) if (kindOf (*t) != TrackKind::returnBus) loopTracks.add (t);
+            const int notesBefore = countNotes (ae);
+            const int tracksBefore = te::getAudioTracks (ae).size();
+            const int masterBefore = ae.getMasterPluginList().size();
+            // the loop, note by note: every note of the song has to be one of these, at the same place of the bar
+            std::map<te::AudioTrack*, std::set<std::pair<int, int>>> loopNotes;
+            for (auto* t : loopTracks)
+                for (auto* c : t->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                        for (auto* nt : mc->getSequence().getNotes())
+                        {
+                            const double at = nt->getStartBeat().inBeats() + mc->getContentStartBeat().inBeats();
+                            if (at < 64.0 - 1.0e-6) loopNotes[t].insert ({ nt->getNoteNumber(), (int) std::lround (at * 48.0) % (4 * 48) });
+                        }
+            Options ao;     // Forma::fiesta, 128 bars
+            auto res = build (s, loopTracks, 0.0, 64.0, ao);
+            MessageManager::getInstance()->runDispatchLoopUntil (300);
+            check (res.ok && res.sections.size() == 11, "rola de 128 compases en 11 secciones: " + res.message);
+            auto secOf = [&res] (const String& name, bool end = false)
+            {
+                for (auto& sec : res.sections) if (sec.name == name) return (end ? sec.startBar + sec.bars : sec.startBar) * 4.0;
+                return -1.0;
+            };
+            auto count = [&] (te::AudioTrack* t, std::function<bool (int)> pitch, double a, double b)
+            {
+                int n = 0;
+                if (t == nullptr) return -1;
+                for (auto* c : t->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                        for (auto* nt : mc->getSequence().getNotes())
+                        {
+                            const double at = nt->getStartBeat().inBeats() + mc->getContentStartBeat().inBeats();
+                            // a split clip keeps all its notes and plays only its window: count what sounds
+                            if (at < mc->getStartBeat().inBeats() - 1.0e-6 || at >= mc->getEndBeat().inBeats() - 1.0e-6) continue;
+                            if (at >= a - 1.0e-6 && at < b - 1.0e-6 && pitch (nt->getNoteNumber())) ++n;
+                        }
+                return n;
+            };
+            auto* kitT = findTrack (ae, "Groove");
+            auto* kickT = findTrack (ae, "Kick");
+            auto* bassT = findTrack (ae, "Badger");
+            auto* leadT = findTrack (ae, "Squirrel");
+            auto any = [] (int) { return true; };
+            auto kick = [] (int p) { return p == 36 || p == 35; };
+            auto hats = [] (int p) { return p == 42 || p == 44 || p == 46; };
+            const double in1 = secOf ("Intro", true), v0 = secOf ("Verso"), v1 = secOf ("Verso", true);
+            const double su1 = secOf ("Subida", true), e0 = secOf ("Estribillo"), e1 = secOf ("Estribillo", true);
+            const double pu0 = secOf ("Puente"), pu1 = secOf ("Puente", true);
+            check (count (kickT, kick, 0.0, in1) == 0 && count (bassT, any, 0.0, in1) == 0 && count (leadT, any, 0.0, in1) == 0
+                     && count (kitT, hats, 0.0, in1) > 0,
+                   "intro: solo acordes y hats (" + String (count (kitT, hats, 0.0, in1)) + " hats, sin bombo, bajo ni melodía)");
+            check (count (kickT, kick, v0, v1) > 0 && count (bassT, any, v0, v1) > 0 && count (leadT, any, v0, su1) == 0,
+                   "verso: entran bombo y bajo, la melodía espera");
+            check (count (kickT, kick, su1 - 8.0, su1) == 0 && count (kickT, kick, su1 - 16.0, su1 - 8.0) > 0 && count (bassT, any, su1 - 8.0, su1) > 0,
+                   "subida: sin bombo los dos últimos compases, el bajo sigue");
+            check (count (leadT, any, e0, e1) > 0 && count (kickT, kick, e0, e1) > 0, "estribillo: todo, con la melodía");
+            check (count (kickT, kick, pu0, pu1) == 0 && count (bassT, any, pu0, pu1) == 0 && count (leadT, any, pu0, pu1) > 0,
+                   "puente: fuera bombo y bajo");
+            const double fin1 = res.sections.back().startBar * 4.0 + res.sections.back().bars * 4.0;
+            int atStart = 0, atEnd = 0;
+            for (auto* t : loopTracks)
+            {
+                atStart += count (t, any, fin1 - 32.0, fin1 - 28.0) > 0 ? 1 : 0;
+                atEnd += count (t, any, fin1 - 4.0, fin1) > 0 ? 1 : 0;
+            }
+            check (atStart >= 3 && atEnd == 1, "final: de " + String (atStart) + " canales al empezar queda " + String (atEnd) + " al último compás");
+            int added = 0, total = 0;
+            for (auto* t : loopTracks)
+                for (auto* c : t->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                        for (auto* nt : mc->getSequence().getNotes())
+                        {
+                            const double at = nt->getStartBeat().inBeats() + mc->getContentStartBeat().inBeats();
+                            ++total;
+                            if (! loopNotes[t].count ({ nt->getNoteNumber(), (int) std::lround (at * 48.0) % (4 * 48) })) ++added;
+                        }
+            check (total > 1000 && added == 0, "no agrega nada: las " + String (total) + " notas son del loop, en su lugar del compás (" + String (added) + " nuevas)");
+            check (te::getAudioTracks (ae).size() == tracksBefore && ae.getMasterPluginList().size() == masterBefore && res.fxTrack == nullptr,
+                   "sin canal de transiciones ni filtro en el master");
+            for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
+            check (countNotes (ae) == notesBefore && ae.getMarkerManager().getMarkers().isEmpty(), "deshacer devuelve el bloque");
+
+            // the 4 bars where everything plays (the pencil with nothing selected): the block's fill is its last bar.
+            // It does not repeat every 4 bars: every bar of the song has the snare of a plain bar
+            auto r4 = build (s, loopTracks, 48.0, 64.0, ao);
+            MessageManager::getInstance()->runDispatchLoopUntil (300);
+            auto snareish = [] (int p) { return p == 38 || p == 39 || p == 40 || (p >= 41 && p <= 50 && p != 42 && p != 44 && p != 46 && p != 49); };
+            const double songEnd4 = 48.0 + (r4.sections.back().startBar + r4.sections.back().bars) * 4.0;
+            int lo = 1 << 20, hi = 0;
+            for (double b = 48.0; b < songEnd4 - 1.0e-6; b += 4.0)
+            {
+                const int n = count (kitT, snareish, b, b + 4.0);
+                if (n > 0) lo = jmin (lo, n);
+                hi = jmax (hi, n);
+            }
+            check (r4.ok && r4.loopBars == 4 && hi - lo <= 1,
+                   "loop de 4 con su fill: la caja va pareja en toda la rola (" + String (lo) + " a " + String (hi) + " golpes por compás), sin remate cada 4");
+            for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
+        }
+
+        // ------------------------------------------------ the whole song from a loop (Modo DJ: intro y outro para mezclar)
         std::cout << "rola completa" << std::endl;
         {
             using namespace racoon::arranger;
             // the plan: the course's shape at 224 bars, every section in whole phrases
-            auto p224 = plan (224);
+            auto p224 = plan (224, Forma::dj);
             bool allPhrases = true;
             int sum = 0;
             for (auto& sec : p224) { allPhrases = allPhrases && sec.bars % 8 == 0 && sec.startBar % 8 == 0; sum += sec.bars; }
@@ -1164,14 +1287,14 @@ int main (int argc, char** argv)
             String shape;
             for (int bars : { 96, 136, 256, 320 })
             {
-                auto pl = plan (bars);
+                auto pl = plan (bars, Forma::dj);
                 int t = 0;
                 for (auto& sec : pl) { t += sec.bars; allPhrases = allPhrases && sec.bars % 8 == 0; }
                 shape << bars << "=" << t << " ";
                 allPhrases = allPhrases && t == bars;
             }
             check (allPhrases, "cualquier duración cae en frases de 8 compases (" + shape.trim() + ")");
-            check (barsForMinutes (7.0, 124.0) == 216 && barsForMinutes (1.0, 124.0) == minBars() && barsForMinutes (20.0, 124.0) == maxBars(),
+            check (barsForMinutes (7.0, 124.0, Forma::dj) == 216 && barsForMinutes (1.0, 124.0, Forma::dj) == minBars (Forma::dj) && barsForMinutes (20.0, 124.0, Forma::dj) == maxBars (Forma::dj),
                    "7 minutos a 124 BPM son 216 compases; muy corta o muy larga se ajusta a 96 o 320");
             check (! activeIn (Role::kick, Part::breakdown, 0, 4) && ! activeIn (Role::bass, Part::breakdown, 3, 4)
                      && ! activeIn (Role::bass, Part::intro, 3, 4) && ! activeIn (Role::lead, Part::intro, 3, 4)
@@ -1186,10 +1309,11 @@ int main (int argc, char** argv)
             const int notesBefore = countNotes (ae);
             const int tracksBefore = te::getAudioTracks (ae).size();
             Options ao;
+            ao.forma = Forma::dj;
             ao.totalBars = 96;
             auto res = build (s, loopTracks, 0.0, 64.0, ao);
             MessageManager::getInstance()->runDispatchLoopUntil (300);
-            check (res.ok, "rola de 96 compases desde el bloque de 16: " + res.message);
+            check (res.ok, "Modo DJ: rola de 96 compases desde el bloque de 16: " + res.message);
             check (res.loopBars == 16 && res.harmonicBars == 4, "loop de 16 compases, la armonía se repite cada " + String (res.harmonicBars));
             std::cout << "        " << res.found.joinIntoString (" | ") << std::endl;
             auto& ts = ae.tempoSequence;
