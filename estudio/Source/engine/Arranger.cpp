@@ -333,6 +333,11 @@ TrackKindGuess guessFromName (te::AudioTrack& t)
     auto has = [&] (const char* a) { return animal == a || name.contains (String (a).toLowerCase()); };
     if (has ("Hamster")) return { Kind::drums, Role::perc, true };
     if (has ("Mole"))      return { Kind::drums, Role::perc, true };
+    // Opossum and Marmot by what they play in the block: the growl is a bass, the metal and the stabs are chords,
+    // the bells and the arp are a melody
+    if (has ("Opossum") && nameHas (name, { "metal" })) return { Kind::single, Role::chords, true };
+    if (has ("Opossum") && nameHas (name, { "campana", "bell" })) return { Kind::single, Role::lead, true };
+    if (has ("Marmot") && nameHas (name, { "stab" })) return { Kind::single, Role::chords, true };
     if (has ("Badger") || has ("Opossum")) return { Kind::single, Role::bass, true };
     if (has ("Dormouse") || has ("Beaver")) return { Kind::single, Role::pad, true };
     if (has ("Chipmunk") || has ("Ferret") || has ("Otter")) return { Kind::single, Role::chords, true };
@@ -479,7 +484,7 @@ bool isDrum (Role r)
 
 // a role that sounds in most of the loop but rests in a few bars (the loop's own little arrangement: no kick in
 // its third phrase, the bass waiting two bars) plays a full bar there, one that fits the same chord
-void fillGaps (Plan& p, int L, int H)
+void fillGaps (Plan& p, int L, int H, int minShare = 2)    // fills a layer that plays at least 1/minShare of the loop
 {
     for (auto& [role, bars] : p.loop)
     {
@@ -498,7 +503,7 @@ void fillGaps (Plan& p, int L, int H)
                     if (src[(size_t) j] >= 0 && j % jmin (L, 4) == i % jmin (L, 4)) { src[(size_t) i] = j; break; }
             continue;
         }
-        if (full == 0 || full == L || L < 2 || full * 2 < L) continue;
+        if (full == 0 || full == L || L < 2 || full * minShare < L) continue;
         const bool rhythm = isDrum (role);
         for (int i = 0; i < L; ++i)
         {
@@ -1213,7 +1218,13 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
         res.message = String::fromUTF8 ("La selección no tiene notas ni audio. Selecciona unos compases con clips (arrastra sobre la maqueta) y vuelve a intentar.");
         return res;
     }
-    res.harmonicBars = harmonicPeriod (plans, L);
+    const int H = harmonicPeriod (plans, L);
+    res.harmonicBars = H;
+    // a selection that carries its own arrangement (the whole block: the kick out in its break, the guitar only in
+    // its second half) would bring those holes into every section, and the song would lose its kick in the middle
+    // of a verso. A layer that plays most of the loop plays all of it: its rests take its own bar at the same place
+    // of the harmony (a quarter of the loop is enough: the bells of a trap block play four bars of sixteen)
+    for (auto& p : plans) if (! p.isAudio) fillGaps (p, L, H, 4);
     for (auto& p : plans) res.found.add (describePlan (p));
 
     const auto userClipboard = s.getClipboard();
@@ -1266,9 +1277,18 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
         if (n > 0) leaves[layers.back()] = endingBars;
         for (int k = 0; k < n - 1; ++k) leaves[layers[(size_t) k]] = jmin (leaves[layers[(size_t) k]], endingBars - 1);
     }
+    // the harmony: the intro has one chord layer (the pad, or else the chords); the other harmony channels (a
+    // guitar, an arp, a second pad) join in the second half of the verso, so the song grows instead of starting full
+    int mainHarmony = -1;
+    for (auto want : { Role::pad, Role::chords })
+        for (int k = 0; k < (int) plans.size() && mainHarmony < 0; ++k)
+            if (! plans[(size_t) k].isAudio && plans[(size_t) k].role == want && plans[(size_t) k].kind == Kind::single) mainHarmony = k;
     auto sounds = [&] (int planIndex, Role r, const Section& sec, int b)
     {
         Part part = sec.part;
+        const bool secondaryHarmony = isHarmony (r) && mainHarmony >= 0 && planIndex != mainHarmony && plans[(size_t) planIndex].kind == Kind::single;
+        if (secondaryHarmony && part == Part::intro && ! introEmpty) return false;
+        if (secondaryHarmony && part == Part::verse && b < sec.bars / 2) return false;
         if (part == Part::intro && introEmpty) part = verseEmpty ? Part::chorus : Part::verse;
         if ((part == Part::verse || part == Part::lift) && verseEmpty) part = Part::chorus;
         if (part == Part::ending) { auto it = leaves.find ({ planIndex, r }); return b < (it != leaves.end() ? it->second : sec.bars); }
@@ -1296,10 +1316,21 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
                 for (auto& [role, bars] : p.loop)
                 {
                     if (! sounds (pi, role, sec, b)) continue;
+                    // the crash is not looped (a 4-bar loop would crash every 4 bars): it marks the one of a verso,
+                    // of every 8 bars of an estribillo and of the final
+                    if (role == Role::crash)
+                    {
+                        const bool arrives = b == 0 ? (sec.part == Part::verse || sec.part == Part::chorus || sec.part == Part::ending)
+                                                    : (sec.part == Part::chorus && b % phraseBars == 0);
+                        const N* hit = nullptr;
+                        for (auto& lb : bars) for (auto& n : lb) if (hit == nullptr) hit = &n;
+                        if (arrives && hit != nullptr) { p.out.push_back ({ bar0, hit->len, hit->pitch, hit->vel }); p.on[(size_t) song] = true; }
+                        continue;
+                    }
                     // the loop's own fill (the bar of snare, clap and toms) does not play: the plain bar at the same
                     // place of the loop does, or a 4-bar loop would play a fill every 4 bars. The build into the
                     // estribillo is the subida's gap without kick, nothing else
-                    int src = i;
+                    int src = p.source.count (role) && p.source[role][(size_t) i] >= 0 ? p.source[role][(size_t) i] : i;
                     const bool fillRole = role == Role::snare || role == Role::clap || role == Role::toms;
                     const bool isFill = fillRole && std::find (p.fillBars.begin(), p.fillBars.end(), i) != p.fillBars.end();
                     // the end of each 8-bar phrase of the estribillo: the loop's own fill closes it

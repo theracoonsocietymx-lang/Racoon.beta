@@ -337,6 +337,57 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    // RACOON_MAPA=house,techno: the block of each genre and the song made from it, bar by bar, channel by channel
+    if (auto ids = SystemStats::getEnvironmentVariable ("RACOON_MAPA", {}); ids.isNotEmpty())
+    {
+        using namespace racoon::arranger;
+        Session s (engine, uiB);
+        auto mapOf = [&] (te::AudioTrack* t, double from, int bars, const std::vector<Section>* secs)
+        {
+            String line;
+            for (int b = 0; b < bars; ++b)
+            {
+                if (secs != nullptr) for (auto& sec : *secs) if (sec.startBar == b && b > 0) line << "|";
+                int n = 0, crash = 0, snare = 0;
+                const double x0 = from + b * 4.0;
+                for (auto* c : t->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                        for (auto* nt : mc->getSequence().getNotes())
+                        {
+                            const double at = nt->getStartBeat().inBeats() + mc->getContentStartBeat().inBeats();
+                            if (at < mc->getStartBeat().inBeats() - 1.0e-6 || at >= mc->getEndBeat().inBeats() - 1.0e-6) continue;
+                            if (at < x0 - 1.0e-6 || at >= x0 + 4.0 - 1.0e-6) continue;
+                            ++n;
+                            const int p = nt->getNoteNumber();
+                            if (p == 49 || p == 57 || p == 52 || p == 55) ++crash;
+                            if (p == 38 || p == 40 || (p >= 41 && p <= 50 && p != 42 && p != 44 && p != 46 && p != 49)) ++snare;
+                        }
+                line << (crash > 0 ? "C" : snare >= 5 ? "F" : n == 0 ? "." : n < 10 ? String (n) : String ("#"));
+            }
+            return line;
+        };
+        for (auto& id : StringArray::fromTokens (ids, ",", ""))
+        {
+            const Genre* g = nullptr;
+            for (auto& x : genres()) if (String (x.id) == id) g = &x;
+            if (g == nullptr) continue;
+            s.newProject (true, false, g);
+            auto& ae = s.getEdit();
+            Array<te::AudioTrack*> tracks;
+            for (auto* t : te::getAudioTracks (ae)) if (kindOf (*t) != TrackKind::returnBus) tracks.add (t);
+            std::cout << "==== " << id << " bloque" << std::endl;
+            for (auto* t : tracks) std::cout << mapOf (t, 0.0, 16, nullptr) << "  " << t->getName() << std::endl;
+            const double from = SystemStats::getEnvironmentVariable ("RACOON_MAPA_DESDE", "48").getDoubleValue();
+            Options o;
+            o.totalBars = SystemStats::getEnvironmentVariable ("RACOON_MAPA_BARS", "128").getIntValue();
+            auto r = build (s, tracks, from, 64.0, o);
+            String names;
+            for (auto& sec : r.sections) names << sec.name << " " << sec.bars << ", ";
+            std::cout << "==== " << id << " rola desde el tiempo " << from << ": " << names << std::endl;
+            for (auto* t : tracks) std::cout << mapOf (t, from, r.sections.back().startBar + r.sections.back().bars, &r.sections) << "  " << t->getName() << std::endl;
+        }
+        return 0;
+    }
     // RACOON_GRAVES_ROLA=1: the song of 96 bars from the start block, the lows under 100 Hz of its drop and breakdown
     if (SystemStats::getEnvironmentVariable ("RACOON_GRAVES_ROLA", {}).isNotEmpty())
     {
@@ -1261,6 +1312,26 @@ int main (int argc, char** argv)
                    "sin canal de transiciones ni filtro en el master");
             for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
             check (countNotes (ae) == notesBefore && ae.getMarkerManager().getMarkers().isEmpty(), "deshacer devuelve el bloque");
+
+            // the whole block as the loop: its own arrangement (the kick out in its break, the guitar only in its
+            // second half) does not end up in every section
+            {
+                auto rb = build (s, loopTracks, 0.0, 64.0, ao);
+                MessageManager::getInstance()->runDispatchLoopUntil (300);
+                int kickHoles = 0, crashes = 0;
+                for (auto& sec : rb.sections)
+                    for (int b = 0; b < sec.bars; ++b)
+                    {
+                        const double b0 = (sec.startBar + b) * 4.0;
+                        if ((sec.part == Part::verse || sec.part == Part::chorus) && count (kickT, kick, b0, b0 + 4.0) == 0) ++kickHoles;
+                        if (count (kitT, [] (int p) { return p == 49; }, b0, b0 + 4.0) > 0)
+                            crashes += (sec.part == Part::chorus && b % 8 == 0) || (b == 0 && (sec.part == Part::verse || sec.part == Part::ending)) ? 0 : 100;
+                    }
+                check (rb.ok && kickHoles == 0 && crashes == 0,
+                       "rola con el bloque entero: el bombo no se cae a media sección (" + String (kickHoles) + " compases sin bombo en versos y estribillos) "
+                       "y el platillo solo marca las llegadas");
+                for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
+            }
 
             // the 4 bars where everything plays (the pencil with nothing selected): the block's fill is its last bar.
             // It does not repeat every 4 bars: every bar of the song has the snare of a plain bar
