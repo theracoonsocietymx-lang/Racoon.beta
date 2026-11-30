@@ -1712,6 +1712,8 @@ int runUiTests (Session& s, const File& out)
                 s.getEdit().getUndoManager().undo();
                 pump (200);
                 check (sig (grooveC) == grooveBefore, "un Cmd+Z regresa todos los canales");
+                // the plugins reload their sound after the undo on their own time (slower on Windows): up to 2 seconds
+                for (int k = 0; k < 20 && ! ((gtrC == nullptr || soundOf (gtrC) == gtrSound) && programOf (grooveC) == kitBefore); ++k) pump (100);
                 check ((gtrC == nullptr || soundOf (gtrC) == gtrSound) && programOf (grooveC) == kitBefore, "y el mismo Cmd+Z regresa los sonidos de antes ("_u + kitBefore + ")");
                 ui::PianoRoll::setHeld (*bassC, false);
                 // Editar > Mezclar y masterizar: renders, measures, corrects and leaves the song near its destination
