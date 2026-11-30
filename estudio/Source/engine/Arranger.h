@@ -2,12 +2,13 @@
 #include "Session.h"
 
 // Crear la rola completa: a selection (a loop of a few bars on several channels) becomes a whole song.
-// Forma::fiesta (the default, Crear la rola completa): the loop is the song, nothing is added, layers are only taken
-// away. Intro 8 (only the chords and the hats), verso 16 (the kick and the bass come in), subida 8 (the same, the
-// kick out in its last two bars: that gap makes you want the chorus), estribillo 16 (everything, with the melody),
-// puente 8 (no kick, no bass) and the final 8, one layer out at a time until a single sound is left. Like a party:
-// few people at first, full in the chorus, empty at the end. Longer songs repeat verso, subida and estribillo, and
-// after the puente a subida and an estribillo again. No fills, no rolls, no crashes, no risers: only the loop.
+// Forma::fiesta (the default, Crear la rola completa): the loop is the song, layers are only taken away. Intro 8
+// (the chords and the hats, half a bar of the hook in its last bar), verso 16 (the kick and the bass come in),
+// subida 8 (the same, the kick and the bass out in its last two bars, the last eighth silent), estribillo 16
+// (everything, the loop's own fill closing each 8 bars), puente 8 (no kick, no bass, no drums in its first half)
+// and the final 8, one layer out at a time until a single sound is left. Like a party: few people at first, full
+// in the chorus, empty at the end. Longer songs repeat verso, subida and estribillo, and after the puente a subida
+// and an estribillo again. No rolls, no crashes, no risers: only the loop.
 // Forma::dj (Modo DJ) keeps the older shape, the one of "El arte de contar historias" (module 04): intro, build-up, drop, breakdown, second
 // build-up, second drop and outro, every section a whole number of 8-bar phrases, every change on the one of a
 // phrase. What plays in each part follows the usual practice of house and techno: DJ intros and outros with kick

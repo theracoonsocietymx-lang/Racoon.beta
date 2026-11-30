@@ -296,7 +296,10 @@ inline void bateriaReceta (const recetario::Receta& rc, const Opciones& o, juce:
     for (auto* p : rc.percs) if (! vacio (p)) perList.push_back (p);
     const char* perc = ! perList.empty() && rng.nextInt (100) < 45 ? elige (rng, perList) : "";
     const bool triplets = rc.tripletHats && rng.nextInt (100) < 30;
-    const double swing = juce::jlimit (0.0, 0.4, (double) rc.swing + (rc.swing > 0.0f ? (rng.nextFloat() - 0.5) * 0.06 : 0.0));
+    // the genre's swing, the same in every clip: the bass, the chords and the arp come late by exactly as much
+    // (before, each drum clip drew its own swing and the bass stayed straight, so kick and bass flammed)
+    const double swing = juce::jlimit (0.0, 0.4, (double) rc.swing);
+    if (rc.swing > 0.0f) rng.nextFloat();      // the draw the old random swing took: the same seed gives the same pattern
     const juce::String fills (rc.fills);
     auto fillOf = [&] { return fills.isEmpty() ? 5 : fills[rng.nextInt (fills.length())] - '0'; };
     auto percNote = [&] (char c)
@@ -317,30 +320,34 @@ inline void bateriaReceta (const recetario::Receta& rc, const Opciones& o, juce:
         const auto back = pasos (sib && bar.inPhrase == 1 ? backB : backA, steps);
         const auto hats = pasos (ph > 0 ? hatGrow : hatA, steps);
         const auto pc2 = pasos (perc, steps);
-        const bool fill = bar.phraseEnd && bars.size() > 1 && rng.nextInt (100) < 85;
+        // a fill closes every 8 bars, never every 4: if everything changes all the time nothing stands out. The
+        // roll of a whole half bar only every 16; a crash on the one after a fill
+        const bool fill = bar.phraseEnd && (b + 1) % 8 == 0;
         const int fk = fill ? fillOf() : 5;
-        const int fillFrom = fk == 0 && rng.nextBool() ? steps - 8 : steps - 4;
-        if (bar.inPhrase == 0 && ph > 0 && rng.nextBool()) out.push_back ({ bar.start, 1.0, d.crash, humanVel (rng, 92) });
+        const int fillFrom = fk == 0 && (b + 1) % 16 == 0 ? steps - 8 : steps - 4;
+        if (b > 0 && b % 8 == 0) out.push_back ({ bar.start, 1.0, d.crash, humanVel (rng, 92) });
+        // the swing moves the hats and the percussion; the kick, the snare and the clap stay on the grid (the pulse)
         auto at = [&] (int i) { return bar.start + i * step + (i % 2 == 1 ? step * swing : 0.0); };
+        auto atStraight = [&] (int i) { return bar.start + i * step; };
         auto inFill = [&] (int i) { return fk != 5 && i >= fillFrom; };
         for (auto& k : kick)
         {
             if (fk == 3 && inFill (k.step)) continue;
             if ((fk == 0 || fk == 1) && inFill (k.step) && k.step > fillFrom) continue;
-            out.push_back ({ at (k.step), step, d.kick, humanVel (rng, k.c == 'X' ? 122 : (k.step % 4 == 0 ? 114 : 100), 4) });
+            out.push_back ({ atStraight (k.step), step, d.kick, humanVel (rng, k.c == 'X' ? 122 : (k.step % 4 == 0 ? 114 : 100), 4) });
         }
         for (auto& s : back)
         {
             if (inFill (s.step) && fk <= 3) continue;
-            const double t = at (s.step);
-            const int v = humanVel (rng, 104, 5);
+            const double t = atStraight (s.step);
+            const int v = humanVel (rng, 102, 5);
             switch (s.c)
             {
                 case 'c': out.push_back ({ t, step, d.clap, v }); break;
                 case 's': out.push_back ({ t, step, d.snare, v }); break;
                 case 'b': out.push_back ({ t, step, d.clap, v }); out.push_back ({ t, step, d.snare, v - 10 }); break;
                 case 'r': out.push_back ({ t, step, d.rim, v - 8 }); break;
-                case 'g': out.push_back ({ t, step * 0.5, d.snare, humanVel (rng, 40, 6) }); break;
+                case 'g': out.push_back ({ t, step * 0.5, d.snare, humanVel (rng, 34, 5) }); break;     // a ghost: 25 to 45
                 default: break;
             }
         }
@@ -350,13 +357,18 @@ inline void bateriaReceta (const recetario::Receta& rc, const Opciones& o, juce:
                 if (fk == 3 && inFill (h.step)) continue;
                 const double t = at (h.step);
                 if (h.c == 'O') { out.push_back ({ t, step * 1.6, d.openHat, humanVel (rng, 86, 5) }); continue; }
-                const int v = h.c == 'X' ? 100 : (h.c == 'o' ? 56 : (h.step % 4 == 2 ? 84 : (h.step % 2 == 0 ? 74 : 60)));
-                out.push_back ({ t, step * 0.5, d.closedHat, humanVel (rng, v, 5) });
-                // trap and drill: rolls of thirty-seconds or sixteenth triplets, more of them at the end of the bar
-                if (rc.hatRolls && h.step % 2 == 0 && rng.nextInt (100) < (h.step >= steps - 4 ? 30 : 12))
+                // strong and soft hits in turn, so the hat is not a machine repeating one hit: eighths at
+                // 85 48 70 42 88 52 72 45, the sixteenths between them softer still
+                static const int eighths[] { 85, 48, 70, 42, 88, 52, 72, 45 };
+                const int v = h.c == 'X' ? 100 : (h.c == 'o' ? 50 : (h.step % 2 == 0 ? eighths[(h.step / 2) % 8] : 38));
+                out.push_back ({ t, step * 0.5, d.closedHat, humanVel (rng, v, 4) });
+                // trap and drill: a roll in the second bar of each pair, most of the time on its last beat, the hits
+                // climbing 60 72 85 100; the gaps around it are what make it heard
+                const bool rollBar = bar.inPhrase % 2 == 1;
+                if (rc.hatRolls && rollBar && h.step % 2 == 0 && rng.nextInt (100) < (h.step >= steps - 4 ? 55 : 5))
                 {
                     const int n = rng.nextBool() ? 2 : 3;
-                    for (int r = 1; r < n; ++r) out.push_back ({ t + r * step / n, step / n, d.closedHat, humanVel (rng, 58 + r * 8, 4) });
+                    for (int r = 1; r < n; ++r) out.push_back ({ t + r * step / n, step / n, d.closedHat, juce::jlimit (1, 127, 60 + r * 40 / n) });
                 }
             }
         else
@@ -367,8 +379,8 @@ inline void bateriaReceta (const recetario::Receta& rc, const Opciones& o, juce:
                     if (fk == 3 && t >= bar.start + fillFrom * step) continue;
                     out.push_back ({ t, 0.15, d.closedHat, humanVel (rng, k3 == 0 ? 86 : 62, 5) });
                 }
-        // the genre's percussion layer comes in from the second phrase (or from the start half the time)
-        if (ph > 0 || rng.nextBool())
+        // the genre's percussion layer comes in on bar 5, a second wave of energy, and stays
+        if (ph > 0)
             for (auto& p : pc2)
                 if (! inFill (p.step)) out.push_back ({ at (p.step), 0.2, percNote (p.c), humanVel (rng, p.c == 'h' ? (p.step % 4 == 2 ? 78 : 64) : 80, 6) });
         if (fk != 5)
@@ -411,7 +423,7 @@ inline void percusionReceta (const recetario::Receta& rc, const Opciones& o, juc
     for (size_t k = 0; k < bars.size(); ++k)
     {
         auto& bar = bars[k];
-        const bool roll = hands && bar.phraseEnd && bars.size() > 1 && rng.nextInt (100) < 60;
+        const bool roll = hands && bar.phraseEnd && (k + 1) % 8 == 0;
         for (int pass = 0; pass < 2; ++pass)
         {
             if (pass == 1 && (k < (size_t) phrase && bars.size() > (size_t) phrase)) continue;
@@ -451,19 +463,21 @@ inline void bajoReceta (const recetario::Receta& rc, const Opciones& o, juce::Ra
         while (p < juce::jmax (24, tonic - 5)) p += 12;
         return p;
     };
-    for (auto& bar : bars)
+    for (size_t bi = 0; bi < bars.size(); ++bi)
     {
+        auto& bar = bars[bi];
         auto c = (bar.inPhrase == 1 || bar.inPhrase == 3) && ! bar.last ? cellB : cellA;
         const int total = (int) bar.length * 4;
         // the end of the phrase: a pickup into the next chord when the line leaves room for it
         bool roomAtEnd = true;
         for (auto& n : c) if (n.step + n.hold >= 13) roomAtEnd = false;
-        if (bar.phraseEnd && ! bar.last && total >= 16 && roomAtEnd && ! rc.bassLegato && rng.nextBool())
+        // (only into bar 9: an ornament on every change leaves the lows no room)
+        if (bar.phraseEnd && ! bar.last && (bi + 1) % 8 == 0 && total >= 16 && roomAtEnd && ! rc.bassLegato)
         { c.push_back ({ 14, 'p', 0 }); }
         for (size_t k = 0; k < c.size(); ++k)
         {
-            const double t = bar.start + c[k].step * step;
-            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * step : bar.start + total * step;
+            const double t = bar.start + c[k].step * step + (c[k].step % 2 ? step * rc.swing : 0.0);     // the drums' swing
+            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * step + (c[k + 1].step % 2 ? step * rc.swing : 0.0) : bar.start + total * step;
             const int root = place (bar.degree);
             int p = root;
             switch (c[k].c)
@@ -547,8 +561,8 @@ inline void arpegioReceta (const recetario::Receta& rc, const Opciones& o, juce:
         for (size_t k = 0; k < c.size(); ++k)
         {
             const int idx = juce::jlimit (0, 6, c[k].c - '0');
-            const double t = bar.start + c[k].step * 0.25;
-            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * 0.25 : bar.start + bar.length;
+            const double t = bar.start + c[k].step * 0.25 + (c[k].step % 2 ? 0.25 * rc.swing : 0.0);      // the drums' swing
+            const double next = k + 1 < c.size() ? bar.start + c[k + 1].step * 0.25 + (c[k + 1].step % 2 ? 0.25 * rc.swing : 0.0) : bar.start + bar.length;
             const double len = c[k].hold > 0 ? (c[k].hold + 1) * 0.25 * 0.95 : juce::jmin (0.25 * 0.85, (next - t) * 0.9) + (next - t > 0.3 ? 0.1 : 0.0);
             out.push_back ({ t, len, clampPitch (tones[(size_t) idx]), humanVel (rng, c[k].step % 4 == 0 ? 100 : (c[k].step % 2 == 0 ? 88 : 78), 4) });
         }
@@ -1125,6 +1139,15 @@ inline void melodia (const Opciones& o, juce::Random& rng, const std::vector<Bar
         if (std::find (rhythm.begin(), rhythm.end(), i) == rhythm.end()) rhythm.push_back (i);
     }
     std::sort (rhythm.begin(), rhythm.end());
+    // three times in ten the motif starts an eighth late (on the "and" of 1): it answers the beat instead of
+    // starting where everyone expects
+    if (! sung && o.estilo != Estilo::ambient && rng.nextInt (100) < 30 && rhythm.front() == 0)
+    {
+        std::vector<int> late;
+        for (int x : rhythm) if (x + 2 < steps) late.push_back (x + 2);
+        late.erase (std::unique (late.begin(), late.end()), late.end());
+        if (late.size() >= 3) rhythm = late;
+    }
     if (rc == nullptr || rc->leads.empty())
     {
         while ((int) rhythm.size() > maxNotes) rhythm.erase (rhythm.begin() + 1 + rng.nextInt ((int) rhythm.size() - 1));
@@ -1157,15 +1180,15 @@ inline void melodia (const Opciones& o, juce::Random& rng, const std::vector<Bar
             if (std::abs (c - d) < bestDist) { bestDist = std::abs (c - d); bestD = c; }
         return bestD;
     };
-    // how the motif develops inside each phrase (the songwriting books' tools): bar 2 repeats it with another
-    // ending, sequences it (the same shape moved with the chord) or displaces it (it starts an eighth or a quarter
-    // later); bar 3 repeats it, truncates it (its first half twice) or displaces it; bar 4 answers and lands
-    const int techA = rng.nextInt (3), techB = rng.nextInt (3);
+    // the motif is recognised because it comes back the same: bars 1, 2 and 3 of the phrase play it as it is and
+    // bar 4 changes only its last note, which lands (A A A A'). Changing contour, length and intervals at once
+    // loses the motif
+    const int techA = -1, techB = -1;
     const int shift = rng.nextBool() ? 2 : 4;
     int phraseFirstDegree = bars.empty() ? 0 : bars[0].degree;
     for (auto& bar : bars)
     {
-        // A A' A B: the second bar changes its ending, the fourth answers and lands
+        // A A A A': only the end of the fourth bar changes
         const int part = bar.inPhrase;
         if (part == 0) phraseFirstDegree = bar.degree;
         std::vector<int> rh = rhythm;
@@ -1186,8 +1209,7 @@ inline void melodia (const Opciones& o, juce::Random& rng, const std::vector<Bar
         }
         if (part == 3 || bar.last)
         {
-            // the answer: fewer notes, and the last one on beat 3 at the latest so it can ring
-            while (rh.size() > 3) rh.erase (rh.begin() + 1 + rng.nextInt ((int) rh.size() - 1));
+            // A': the same start, and the end lands on beat 3 at the latest so the last note can ring
             while (! rh.empty() && rh.back() > 8) rh.pop_back();
             if (rh.empty() || rh.back() < 8) rh.push_back (8);
         }
@@ -1504,7 +1526,12 @@ inline void bateria (const Opciones& o, juce::Random& rng, const std::vector<Bar
             case 0:  return i % 4 == 0 ? 92 : (i % 2 == 0 ? 74 : 56);
             case 1:  return i % 4 == 2 ? 94 : (i % 2 == 0 ? 66 : 58);
             case 3:  return i % 4 == 3 ? 88 : (i % 4 == 2 ? 74 : 60);
-            default: return 76;
+            default:
+            {
+                // never one flat velocity: strong and soft eighths in turn, the sixteenths between them softer
+                static const int eighths[] { 85, 48, 70, 42, 88, 52, 72, 45 };
+                return i % 2 == 0 ? eighths[(i / 2) % 8] : 40;
+            }
         }
     };
     const int phrase = juce::jmin (4, (int) bars.size());
@@ -1512,13 +1539,16 @@ inline void bateria (const Opciones& o, juce::Random& rng, const std::vector<Bar
     {
         auto& bar = bars[b];
         const int ph = (int) b / juce::jmax (1, phrase);
-        const bool fill = bar.phraseEnd && bars.size() > 1 && rng.nextInt (100) < 80;
-        const int fillFrom = steps - (fillKind == 0 && o.estilo != Estilo::latino && rng.nextBool() ? 8 : 4);
-        // a crash opens every phrase after the first, one time in two
-        if (bar.inPhrase == 0 && ph > 0 && rng.nextBool()) out.push_back ({ bar.start, 1.0, d.crash, humanVel (rng, 96) });
+        juce::ignoreUnused (ph);
+        // a fill every 8 bars (not every 4), the long one every 16, a crash on the one after it
+        const bool fill = bar.phraseEnd && (b + 1) % 8 == 0;
+        const int fillFrom = steps - (fillKind == 0 && o.estilo != Estilo::latino && (b + 1) % 16 == 0 ? 8 : 4);
+        if (b > 0 && b % 8 == 0) out.push_back ({ bar.start, 1.0, d.crash, humanVel (rng, 96) });
         for (int i = 0; i < steps; ++i)
         {
-            double t = bar.start + i * step;
+            // the swing moves the hats only: the kick and the backbeat keep the pulse on the grid
+            const double tStraight = bar.start + i * step;
+            double t = tStraight;
             if (i % 2 == 1) t += step * swing;
             const bool inFill = fill && i >= fillFrom;
             const bool dropped = inFill && fillKind == 3;             // the drop: the last beat is silent
@@ -1526,22 +1556,22 @@ inline void bateria (const Opciones& o, juce::Random& rng, const std::vector<Bar
             bool k = hasStep (kick, i);
             if (bar.inPhrase == varBar && varKind == 0 && i == varStep) k = true;
             if (k && ! (inFill && (fillKind == 1 || fillKind == 0) && i > fillFrom))
-                out.push_back ({ t, step, d.kick, humanVel (rng, i % 4 == 0 ? 114 : 98, 5) });
+                out.push_back ({ tStraight, step, d.kick, humanVel (rng, i % 4 == 0 ? 114 : 98, 5) });
             if (hasStep (back, i) && ! (inFill && fillKind <= 2))
             {
-                const int v = humanVel (rng, 104, 5);
-                if (backVoice == 0 || backVoice == 2) out.push_back ({ t, step, d.clap, v });
-                if (backVoice == 1 || backVoice == 2) out.push_back ({ t, step, d.snare, backVoice == 2 ? v - 10 : v });
-                if (backVoice == 3) { out.push_back ({ t, step, d.clap, v - 4 }); out.push_back ({ t, step, d.rim, v - 10 }); }
+                const int v = humanVel (rng, 102, 5);
+                if (backVoice == 0 || backVoice == 2) out.push_back ({ tStraight, step, d.clap, v });
+                if (backVoice == 1 || backVoice == 2) out.push_back ({ tStraight, step, d.snare, backVoice == 2 ? v - 10 : v });
+                if (backVoice == 3) { out.push_back ({ tStraight, step, d.clap, v - 4 }); out.push_back ({ tStraight, step, d.rim, v - 10 }); }
             }
             if (hasStep (ghostSpots, i) || (bar.inPhrase == varBar && varKind == 1 && i == varStep))
-                out.push_back ({ t, step * 0.5, d.snare, humanVel (rng, 40, 6) });
+                out.push_back ({ tStraight, step * 0.5, d.snare, humanVel (rng, 34, 5) });
             if (hasStep (open, i)) out.push_back ({ t, step * 1.6, d.openHat, humanVel (rng, 88, 5) });
             else if (hasStep (closed, i) && ! (bar.inPhrase == varBar && varKind == 2 && i == varStep))
             {
                 out.push_back ({ t, step * 0.5, d.closedHat, humanVel (rng, hatVel (i), 5) });
                 // trap: a roll of thirty-seconds or a sixteenth triplet on some beats
-                if (trapRolls && i % 4 == 2 && rng.nextInt (100) < 22)
+                if (trapRolls && i % 4 == 2 && bar.inPhrase % 2 == 1 && rng.nextInt (100) < (i >= steps - 4 ? 55 : 8))
                 {
                     const int n = rng.nextBool() ? 2 : 3;
                     for (int r = 1; r <= n; ++r) out.push_back ({ t + r * step / n, step / n, d.closedHat, humanVel (rng, 60 + r * 6, 4) });

@@ -156,9 +156,9 @@ void SongMakerPanel::paint (Graphics& g)
 
     g.setColour (S::inkSoft);
     g.setFont (Fonts::body (12.5f));
-    g.drawFittedText (::racoon::i18n::tr (String::fromUTF8 ("Tu loop se copia hasta el final y no se le agrega nada. Intro con acordes y hats, en el verso entran bombo y bajo, "
-                                                            "la subida corta el bombo sus dos últimos compases, el estribillo lleva todo, el puente quita bombo y bajo "
-                                                            "y el final saca una capa a la vez hasta que queda un solo sonido.")),
+    g.drawFittedText (::racoon::i18n::tr (String::fromUTF8 ("Tu loop se copia hasta el final y solo se le quitan capas. Intro con acordes y hats, en el verso entran bombo y bajo, "
+                                                            "la subida los saca sus dos últimos compases y calla una corchea antes del estribillo, el estribillo lleva todo, "
+                                                            "el puente descansa sin bombo ni bajo y el final saca una capa a la vez hasta que queda un solo sonido.")),
                       howArea, Justification::topLeft, 3);
 }
 

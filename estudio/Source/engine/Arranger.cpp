@@ -254,6 +254,7 @@ bool activeIn (Role r, Part part, int p, int n)
 
 namespace
 {
+bool isDrum (Role r);
 bool isHarmony (Role r) { return r == Role::pad || r == Role::chords; }
 bool isHats (Role r)    { return r == Role::hats || r == Role::openHat; }
 }
@@ -262,13 +263,20 @@ bool activeInFiesta (Role r, Part part, int bar, int bars)
 {
     const bool introLayer = isHarmony (r) || isHats (r);
     const bool verseLayer = introLayer || r == Role::kick || r == Role::bass;
+    const bool melody = r == Role::lead || r == Role::voice || r == Role::choir;
     switch (part)
     {
-        case Part::intro:  return introLayer;                                   // only the chords and the hats
+        // only the chords and the hats; in its last bar the hook peeks in (build() keeps its first half), so the
+        // intro belongs to the chorus's world with less of it
+        case Part::intro:  return introLayer || (melody && bar == bars - 1);
         case Part::verse:  return verseLayer;                                   // the kick and the bass come in
-        case Part::lift:   return verseLayer && ! (r == Role::kick && bar >= bars - 2);   // the gap that makes you want it
+        // the same, then the kick and the bass out in its last two bars: when the low end comes back the
+        // estribillo sounds bigger with the very same sounds
+        case Part::lift:   return verseLayer && ! ((r == Role::kick || r == Role::bass) && bar >= bars - 2);
         case Part::chorus: return true;                                         // everything, with the melody
-        case Part::bridge: return r != Role::kick && r != Role::bass;          // the kick and the bass out
+        // a rest: no kick and no bass, and the first half without drums at all (chords, texture, the melody);
+        // the hats come back in its second half to lead back in
+        case Part::bridge: return r != Role::kick && r != Role::bass && ! (isDrum (r) && bar < bars / 2);
         case Part::ending: return true;                                         // one by one, in build()
         default:           return false;
     }
@@ -1272,11 +1280,19 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
         auto& p = plans[(size_t) pi];
         p.on.assign ((size_t) total, false);
         if (p.isAudio) continue;
-        for (auto& sec : sections)
+        for (size_t si = 0; si < sections.size(); ++si)
+        {
+            const auto& sec = sections[si];
+            // the bar before an estribillo ends with an eighth of silence on every channel (tails cut too): the
+            // first kick of the estribillo lands as an event, not as one more hit
+            const bool intoChorus = si + 1 < sections.size() && sections[si + 1].part == Part::chorus;
             for (int b = 0; b < sec.bars; ++b)
             {
                 const int song = sec.startBar + b, i = song % L;
                 const double bar0 = song * bpb;
+                const double cut = intoChorus && b == sec.bars - 1 ? bpb - 0.5 : 1.0e9;
+                // the intro's last bar: only the first half of the hook
+                const bool hookPeek = sec.part == Part::intro && b == sec.bars - 1;
                 for (auto& [role, bars] : p.loop)
                 {
                     if (! sounds (pi, role, sec, b)) continue;
@@ -1286,7 +1302,10 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
                     int src = i;
                     const bool fillRole = role == Role::snare || role == Role::clap || role == Role::toms;
                     const bool isFill = fillRole && std::find (p.fillBars.begin(), p.fillBars.end(), i) != p.fillBars.end();
-                    if (isFill)
+                    // the end of each 8-bar phrase of the estribillo: the loop's own fill closes it
+                    const bool chorusFill = fillRole && ! p.fillBars.empty() && sec.part == Part::chorus && b % phraseBars == phraseBars - 1;
+                    if (chorusFill) src = p.fillBars.front();
+                    else if (isFill)
                     {
                         src = -1;
                         for (int j = 0; j < L && src < 0; ++j)
@@ -1296,10 +1315,17 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
                             if (std::find (p.fillBars.begin(), p.fillBars.end(), j) == p.fillBars.end() && ! bars[(size_t) j].empty()) src = j;
                         if (src < 0) continue;
                     }
-                    for (auto& n : bars[(size_t) src]) p.out.push_back ({ bar0 + n.beat, n.len, n.pitch, n.vel });
+                    const bool melodyRole = role == Role::lead || role == Role::voice || role == Role::choir;
+                    for (auto& n : bars[(size_t) src])
+                    {
+                        if (n.beat >= cut - 1.0e-6) continue;
+                        if (hookPeek && melodyRole && n.beat >= bpb / 2 - 1.0e-6) continue;
+                        p.out.push_back ({ bar0 + n.beat, jmin (n.len, cut - n.beat), n.pitch, n.vel });
+                    }
                     p.on[(size_t) song] = true;
                 }
             }
+        }
     }
 
     // out with what was there (and what an older run of the song maker added), in with the song

@@ -12,6 +12,7 @@
 #include "engine/Muestras.h"
 #include "engine/MidiCapture.h"
 #include "ui/Aleatorio.h"
+#include "ui/SongMaker.h"
 #include "fx/NativeFx.h"
 #include "EnvShim.h"
 #if RACOON_WITH_UI_TESTS
@@ -1221,16 +1222,22 @@ int main (int argc, char** argv)
             const double in1 = secOf ("Intro", true), v0 = secOf ("Verso"), v1 = secOf ("Verso", true);
             const double su1 = secOf ("Subida", true), e0 = secOf ("Estribillo"), e1 = secOf ("Estribillo", true);
             const double pu0 = secOf ("Puente"), pu1 = secOf ("Puente", true);
-            check (count (kickT, kick, 0.0, in1) == 0 && count (bassT, any, 0.0, in1) == 0 && count (leadT, any, 0.0, in1) == 0
-                     && count (kitT, hats, 0.0, in1) > 0,
-                   "intro: solo acordes y hats (" + String (count (kitT, hats, 0.0, in1)) + " hats, sin bombo, bajo ni melodía)");
+            check (count (kickT, kick, 0.0, in1) == 0 && count (bassT, any, 0.0, in1) == 0 && count (leadT, any, 0.0, in1 - 4.0) == 0
+                     && count (leadT, any, in1 - 2.0, in1) == 0 && count (kitT, hats, 0.0, in1) > 0,
+                   "intro: acordes y hats (" + String (count (kitT, hats, 0.0, in1)) + " hats, sin bombo ni bajo), de la melodía solo medio compás al final ("
+                       + String (count (leadT, any, in1 - 4.0, in1 - 2.0)) + " notas)");
             check (count (kickT, kick, v0, v1) > 0 && count (bassT, any, v0, v1) > 0 && count (leadT, any, v0, su1) == 0,
                    "verso: entran bombo y bajo, la melodía espera");
-            check (count (kickT, kick, su1 - 8.0, su1) == 0 && count (kickT, kick, su1 - 16.0, su1 - 8.0) > 0 && count (bassT, any, su1 - 8.0, su1) > 0,
-                   "subida: sin bombo los dos últimos compases, el bajo sigue");
+            check (count (kickT, kick, su1 - 8.0, su1) == 0 && count (kickT, kick, su1 - 16.0, su1 - 8.0) > 0
+                     && count (bassT, any, su1 - 8.0, su1) == 0 && count (bassT, any, su1 - 16.0, su1 - 8.0) > 0,
+                   "subida: sin bombo ni bajo los dos últimos compases");
+            int inGap = 0;
+            for (auto* t : loopTracks) inGap += jmax (0, count (t, any, su1 - 0.5, su1));
+            check (inGap == 0, "una corchea de silencio antes del estribillo (" + String (inGap) + " notas)");
             check (count (leadT, any, e0, e1) > 0 && count (kickT, kick, e0, e1) > 0, "estribillo: todo, con la melodía");
-            check (count (kickT, kick, pu0, pu1) == 0 && count (bassT, any, pu0, pu1) == 0 && count (leadT, any, pu0, pu1) > 0,
-                   "puente: fuera bombo y bajo");
+            check (count (kickT, kick, pu0, pu1) == 0 && count (bassT, any, pu0, pu1) == 0 && count (leadT, any, pu0, pu1) > 0
+                     && count (kitT, any, pu0, pu0 + 16.0) == 0 && count (kitT, hats, pu0 + 16.0, pu1) > 0,
+                   "puente: fuera bombo y bajo, la primera mitad sin batería y los hats regresan en la segunda");
             const double fin1 = res.sections.back().startBar * 4.0 + res.sections.back().bars * 4.0;
             int atStart = 0, atEnd = 0;
             for (auto* t : loopTracks)
@@ -1268,8 +1275,19 @@ int main (int argc, char** argv)
                 if (n > 0) lo = jmin (lo, n);
                 hi = jmax (hi, n);
             }
-            check (r4.ok && r4.loopBars == 4 && hi - lo <= 1,
-                   "loop de 4 con su fill: la caja va pareja en toda la rola (" + String (lo) + " a " + String (hi) + " golpes por compás), sin remate cada 4");
+            // the fill only closes each 8 bars of the estribillo
+            int fillsAt8 = 0, fillsElsewhere = 0;
+            for (auto& sec : r4.sections)
+                for (int b = 0; b < sec.bars; ++b)
+                {
+                    const double b0 = 48.0 + (sec.startBar + b) * 4.0;
+                    const int n = count (kitT, snareish, b0, b0 + 4.0);
+                    if (n <= lo + 1) continue;
+                    if (sec.part == Part::chorus && b % 8 == 7) ++fillsAt8; else ++fillsElsewhere;
+                }
+            check (r4.ok && r4.loopBars == 4 && fillsElsewhere == 0,
+                   "loop de 4 con su fill: la caja va pareja (" + String (lo) + " golpes por compás) y el fill solo cierra cada 8 del estribillo ("
+                       + String (fillsAt8) + " fills, " + String (fillsElsewhere) + " fuera de lugar)");
             for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
         }
 
