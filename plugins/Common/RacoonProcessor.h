@@ -72,9 +72,9 @@ public:
     void setRealValue (const juce::String& id, float realValue);   // message thread, notifies the host
 
     // transport, refreshed every block
-    double bpm() const noexcept          { return hostBpm; }
-    double ppq() const noexcept          { return hostPpq; }
-    bool isPlaying() const noexcept      { return hostPlaying; }
+    double bpm() const noexcept          { return hostBpm.load (std::memory_order_relaxed); }
+    double ppq() const noexcept          { return hostPpq.load (std::memory_order_relaxed); }
+    bool isPlaying() const noexcept      { return hostPlaying.load (std::memory_order_relaxed); }
     double sampleRate() const noexcept   { return sr; }
     static double syncSeconds (int divisionIndex, double bpm);     // index into divisionNames()
     static const juce::StringArray& divisionNames();               // 1/1 .. 1/128 with dotted and triplet
@@ -197,12 +197,18 @@ protected:
 private:
     juce::CriticalSection trackLock;
     juce::String hostTrackName;
-    double hostBpm = 120.0, hostPpq = 0.0;
-    bool hostPlaying = false;
+    // written by the audio thread every block; the editor reads them too, so they are atomic
+    std::atomic<double> hostBpm { 120.0 }, hostPpq { 0.0 };
+    std::atomic<bool> hostPlaying { false };
 
     // the sequencer
-    mutable juce::SpinLock seqLock;
+    mutable juce::SpinLock seqLock;          // guards "pattern" (the editor's copy); the audio thread never takes it
     std::vector<SeqNote> pattern;
+    juce::SpinLock handoffLock;              // guards the swap below, held for an instant by either side
+    std::vector<SeqNote> pendingPattern;     // the newest pattern, waiting for the audio thread
+    bool pendingReady = false;
+    std::vector<SeqNote> audioPattern;       // what the audio thread plays; only it touches this
+    void publishPattern (std::vector<SeqNote> copy);
     bool patternReady = false;
     std::atomic<int> seqBars { 2 };
     std::atomic<double> seqBpm { 120.0 }, seqUiBeat { -1.0 };

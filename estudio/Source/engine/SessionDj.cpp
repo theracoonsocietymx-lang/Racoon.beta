@@ -1,4 +1,11 @@
-// Included by Session.cpp: Modo DJ, a whole track built to mix with a song that was measured.
+#include "SessionPartes.h"
+
+namespace racoon
+{
+using namespace juce;
+using namespace sesion_partes;
+
+// Modo DJ, a whole track built to mix with a song that was measured.
 
 Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
 {
@@ -69,4 +76,5 @@ Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
     edit->state.setProperty ("racoonDj", t, nullptr);
     structureChanged();
     return r;
+}
 }

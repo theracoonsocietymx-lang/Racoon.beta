@@ -113,9 +113,9 @@ void RacoonProcessor::updateTransport()
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
-            if (auto b = pos->getBpm()) hostBpm = jlimit (20.0, 400.0, *b);
-            if (auto q = pos->getPpqPosition()) hostPpq = *q;
-            hostPlaying = pos->getIsPlaying();
+            if (auto b = pos->getBpm()) hostBpm.store (jlimit (20.0, 400.0, *b));
+            if (auto q = pos->getPpqPosition()) hostPpq.store (*q);
+            hostPlaying.store (pos->getIsPlaying());
         }
 }
 
@@ -149,9 +149,10 @@ void RacoonProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi
     const int n = buffer.getNumSamples();
     if (n == 0) return;
 
-    const int inCh = getMainBusNumInputChannels();
-    const int outCh = jmin (2, getMainBusNumOutputChannels());
-    for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c) buffer.clear (c, 0, n);
+    // a host (or a test) may hand over fewer channels than the buses say (same guard as the plugins)
+    const int inCh = jmin (getMainBusNumInputChannels(), buffer.getNumChannels());
+    const int outCh = jmin (2, getMainBusNumOutputChannels(), buffer.getNumChannels());
+    for (int c = getTotalNumInputChannels(); c < jmin (getTotalNumOutputChannels(), buffer.getNumChannels()); ++c) buffer.clear (c, 0, n);
     if (inCh == 1 && outCh == 2) buffer.copyFrom (1, 0, buffer, 0, 0, n);   // mono in, stereo out
 
     if (n > dry.getNumSamples()) dry.setSize (2, n, false, false, true);    // host broke its promise; rare
@@ -186,7 +187,10 @@ void RacoonProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi
     // sleep on silence (effects only), keeping a margin past the tail
     if (info.canSleep && info.kind == PluginKind::effect)
     {
-        if (pk < 1.0e-6f) silentSamples += n; else { silentSamples = 0; sleeping = false; }
+        // a note coming in wakes it too (effects that follow MIDI), same as the plugins
+        bool notes = false;
+        if (acceptsMidi()) for (const auto m : midi) if (m.getMessage().isNoteOn()) { notes = true; break; }
+        if (pk < 1.0e-6f && ! notes) silentSamples += n; else { silentSamples = 0; sleeping = false; }
         if (silentSamples > (juce::int64) ((info.tailSeconds + 0.5) * sr) && bypassGain == target)
         {
             if (! sleeping) { sleeping = true; resetDsp(); }

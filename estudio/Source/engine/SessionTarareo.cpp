@@ -1,4 +1,11 @@
-// Included by Session.cpp: Tarareo a rola, the block built around a hummed melody and a beatbox.
+#include "SessionPartes.h"
+
+namespace racoon
+{
+using namespace juce;
+using namespace sesion_partes;
+
+// Tarareo a rola, the block built around a hummed melody and a beatbox.
 
 namespace
 {
@@ -186,4 +193,5 @@ Session::ResultadoTarareo Session::buildFromHum (const Genre& base, const AudioB
     edit->state.setProperty ("racoonTarareo", t, nullptr);
     structureChanged();
     return r;
+}
 }

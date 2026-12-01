@@ -19,15 +19,20 @@ te::AudioTrack* asAudio (te::Track* t) { return dynamic_cast<te::AudioTrack*> (t
 
 bool isCmd (const ModifierKeys& m) { return m.isCommandDown(); }
 
-String askForText (const String& title, const String& label, const String& current)
+// Asks for a line of text without stopping the program (no nested event loop): the window stays in front and
+// "done" gets the text on the message thread when the user accepts something that is not empty.
+void askForText (const String& title, const String& label, const String& current, std::function<void (const String&)> done)
 {
-    AlertWindow w (title, {}, MessageBoxIconType::NoIcon);
-    w.addTextEditor ("t", current, label);
-    w.addButton ("ACEPTAR", 1, KeyPress (KeyPress::returnKey));
-    w.addButton ("CANCELAR", 0, KeyPress (KeyPress::escapeKey));
-    if (w.runModalLoop() == 1)
-        return w.getTextEditorContents ("t").trim();
-    return {};
+    auto* w = new AlertWindow (title, {}, MessageBoxIconType::NoIcon);
+    w->addTextEditor ("t", current, label);
+    w->addButton ("ACEPTAR", 1, KeyPress (KeyPress::returnKey));
+    w->addButton ("CANCELAR", 0, KeyPress (KeyPress::escapeKey));
+    w->enterModalState (true, ModalCallbackFunction::create ([w, done = std::move (done)] (int result)
+    {
+        if (result != 1) return;
+        const auto text = w->getTextEditorContents ("t").trim();
+        if (text.isNotEmpty() && done) done (text);
+    }), true);   // the window deletes itself when it closes
 }
 
 void drawGrid (Graphics& g, ViewState& vs, Rectangle<int> area, bool strongBars)
@@ -785,8 +790,7 @@ void showClipContextMenu (ViewState& vs, te::Clip& clipRef)
     m.addItem ("Abrir en el editor", [&vs, clip] { if (vs.openClipEditor) vs.openClipEditor (clip.get()); });
     m.addItem ("Renombrar...", [clip]
     {
-        auto n = askForText ("Renombrar clip", "Nombre", clip->getName());
-        if (n.isNotEmpty()) clip->setName (n);
+        askForText ("Renombrar clip", "Nombre", clip->getName(), [clip] (const String& n) { clip->setName (n); });
     });
     m.addItem ("Dividir en el cursor", clip->getEditTimeRange().contains (s.getTransport().getPosition()), false,
                [&s, clip] { s.getEdit().getUndoManager().beginNewTransaction(); s.splitClip (*clip, s.getTransport().getPosition()); });
@@ -1248,8 +1252,12 @@ void TrackHeader::mouseDoubleClick (const MouseEvent& e)
 
 void TrackHeader::rename()
 {
-    auto n = askForText ("Renombrar pista", "Nombre", track->getName());
-    if (n.isNotEmpty()) { vs.edit().getUndoManager().beginNewTransaction(); track->setName (n); }
+    // the track is kept by its own pointer: the header may be rebuilt while the window is open
+    askForText ("Renombrar pista", "Nombre", track->getName(), [t = track] (const String& n)
+    {
+        t->edit.getUndoManager().beginNewTransaction();
+        t->setName (n);
+    });
 }
 
 void TrackHeader::showMenu()

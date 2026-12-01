@@ -639,7 +639,7 @@ juce::File DrumEngineProcessor::exportPatternToAudio (int pattern, int bars, int
     eng->prepare (rate, 512);
     for (int a = 0; a < kNumAux; ++a)
         eng->aux[a].updateImpulse ((int) getParamReal (auxId (a, "type")), getParamReal (auxId (a, "p1")), getParamReal (auxId (a, "p2")));
-    juce::Thread::sleep (250);    // let convolution loads settle
+    for (int a = 0; a < kNumAux; ++a) eng->aux[a].waitForImpulse();    // the export starts with its reverbs loaded, on any machine
     auto sp = std::make_unique<EngineSnap>();
     fillSnapshot (*sp);     // private snapshot: never touch the audio thread's copy
     sp->pattern = pattern;

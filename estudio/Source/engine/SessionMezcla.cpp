@@ -1,4 +1,11 @@
-// MEZCLA AUTOMÁTICA: what an engineer does on every channel of a song, done by Racoon. Included by Session.cpp.
+#include "SessionPartes.h"
+
+namespace racoon
+{
+using namespace juce;
+using namespace sesion_partes;
+
+// MEZCLA AUTOMÁTICA: what an engineer does on every channel of a song, done by Racoon.
 //
 // Every channel gets a chain for its part (kick, the rest of the drums, bass, pad, chords, melody, guitar, choir,
 // percussion, texture, voice, the reverb and delay returns):
@@ -150,12 +157,6 @@ mezcla::Papel papelDe (Session& s, te::AudioTrack& t)
     if (animal == "Skunk") return P::texture;
     if (animal == "Chinchilla") return P::voice;
     return P::none;
-}
-
-RacoonProcessor* nativeOf (te::Plugin* p)
-{
-    if (auto* ext = dynamic_cast<te::ExternalPlugin*> (p)) return dynamic_cast<RacoonProcessor*> (ext->getAudioPluginInstance());
-    return nullptr;
 }
 
 // a family plugin's parameter by its name: a value in the parameter's own units, or a switch on or off
@@ -480,4 +481,5 @@ StringArray Session::mixAndMaster (int passes, std::function<void (const String&
     }
     file.deleteFile();
     return report;
+}
 }

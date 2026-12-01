@@ -13,7 +13,9 @@ El historial de cambios, versión por versión, está en `LEEME.txt`.
 
 ## Instalar en Mac
 
-Doble clic en `Instalar Racoon.command`. Pide macOS 11 o más nuevo y las herramientas de línea de comandos de Xcode (`xcode-select --install`). La primera vez tarda porque compila todo en tu Mac.
+Cuando hay una versión publicada, su `.dmg` está en la página de Releases: lo bajas y arrastras Racoon a Aplicaciones. Ese `.dmg` lo arma GitHub con el flujo "Racoon para Mac" (`.github/workflows/mac.yml`) y trae los 16 plugins y las muestras adentro.
+
+Para compilar en tu Mac: doble clic en `Instalar Racoon.command`. Pide macOS 11 o más nuevo y las herramientas de línea de comandos de Xcode (`xcode-select --install`). La primera vez tarda porque compila todo en tu Mac.
 
 ## Licencia
 
@@ -61,13 +63,23 @@ xvfb-run -a ./build/RacoonTest_artefacts/Release/RacoonTest
 
 `RacoonTest` necesita `RACOON_PLUGIN_PATH` apuntando a las carpetas de los VST3 compilados, y `RACOON_MUESTRAS` apuntando a `muestras/`. Con `RACOON_SIN_UI=1` corre solo el motor y con `RACOON_ONLY_UI=1` solo la interfaz.
 
+Las mismas pruebas corren solas en GitHub (flujo "Pruebas") en cada pull request y en cada cambio a `main`.
+
+### Código compartido
+
+`plugins/Shared` tiene lo que usan el estudio y los plugins (diccionario, Aleatoria, recetario, piezas de audio). El estudio no guarda copias: sus archivos con el mismo nombre solo incluyen los de `plugins/Shared`. Si cambias algo ahí, cambia para los dos.
+
+### Firma de Apple
+
+El flujo "Racoon para Mac" firma y notariza el `.dmg` cuando el repositorio tiene estos secrets: `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_ID`, `APPLE_ID`, `APPLE_TEAM_ID` y `APPLE_APP_PASSWORD`. Sin ellos el `.dmg` sale con firma local y macOS avisa al abrirlo en otra Mac.
+
 ### Reglas para los pull requests
 
 1. Un pull request, un cambio. Un arreglo de Hamster y una función nueva del modo DJ van en dos pull requests.
 2. Todas las pruebas pasan: `FamilyTest` para los plugins y `RacoonTest` para el estudio. Si arreglas un error, agrega la prueba que lo habría atrapado.
 3. Si cambias algo que se oye o se ve, explica en la descripción qué cambió y cómo probarlo. Una captura o un audio corto ayuda mucho.
 4. Compila en Mac con Apple Silicon. En particular, no uses `jmin` ni `jmax` con argumentos `size_t`: en Apple Silicon chocan con `SIMDRegister` y el build falla. Usa `std::min` y `std::max`.
-5. La interfaz está en español y en inglés. Cada texto nuevo que vea el usuario lleva su traducción en el diccionario de `I18n`.
+5. La interfaz está en español y en inglés. Cada texto nuevo que vea el usuario lleva su traducción en el diccionario de `I18n`, que es uno solo para el estudio y los plugins: `plugins/Shared/Diccionario.inc`.
 6. El código usa el estilo que ya tiene: nombres en inglés o español según el archivo, comentarios en inglés, sin dependencias nuevas sin hablarlo antes en un issue.
 7. Racoon es para música electrónica. No se aceptan géneros fuera de la electrónica ni sonidos que no vengan de ahí.
 8. En el código, la interfaz y la documentación no se menciona otro software de producción por su nombre.

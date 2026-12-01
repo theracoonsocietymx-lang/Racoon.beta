@@ -1,4 +1,11 @@
-// VARIAR SONIDOS: each Racoon instrument of the song takes another sound that fits the genre. Included by Session.cpp.
+#include "SessionPartes.h"
+
+namespace racoon
+{
+using namespace juce;
+using namespace sesion_partes;
+
+// VARIAR SONIDOS: each Racoon instrument of the song takes another sound that fits the genre.
 //
 // Every genre belongs to a group (house, afro, disco, techno, breaks, trap, latino, hip hop, chill) and every group has
 // its pools: Hamster kits (Muestras Racoon and synthesized), Badger basses, Ferret guitars (preset, guitar, amp and
@@ -10,8 +17,6 @@
 
 namespace variedad
 {
-enum class Grupo { house, afro, disco, techno, breaks, trap, latino, hiphop, chill };
-
 Grupo grupoDe (const String& genreId, double bpm)
 {
     static const std::map<String, Grupo> m {
@@ -333,35 +338,6 @@ int notaDe (const String& name)   // "C#2" -> 37 (C4 = 60), "E-1" -> 4
 
 namespace
 {
-juce::AudioPluginInstance* instanceOf (te::Plugin* p)
-{
-    if (auto* ext = dynamic_cast<te::ExternalPlugin*> (p)) return ext->getAudioPluginInstance();
-    return nullptr;
-}
-
-bool setChoiceByText (juce::AudioProcessorParameter* prm, const String& label)
-{
-    const int n = jmax (2, prm->getNumSteps());
-    for (int i = 0; i < n; ++i)
-    {
-        const float v = (float) i / (float) (n - 1);
-        if (prm->getText (v, 64) == label) { prm->setValueNotifyingHost (v); return true; }
-    }
-    return false;
-}
-
-juce::AudioProcessorParameter* paramNamed (juce::AudioPluginInstance& pi, const String& name)
-{
-    for (auto* prm : pi.getParameters()) if (prm->getName (64) == name) return prm;
-    return nullptr;
-}
-
-bool setParamText (juce::AudioPluginInstance& pi, const String& name, const String& text)
-{
-    if (auto* prm = paramNamed (pi, name)) return setChoiceByText (prm, text);
-    return false;
-}
-
 // loads the program with that name, keeping the parameters the song needs
 bool loadProgramKeeping (juce::AudioPluginInstance& pi, const String& program)
 {
@@ -793,4 +769,5 @@ String Session::rateSounds (bool meGusta)
     while (names.size() > 4) names.remove (names.size() - 1);
     return meGusta ? i18n::tr ("Anotado: de aquí en adelante saldrán más seguido ") + names.joinIntoString (", ") + "."
                    : i18n::tr ("Anotado: de aquí en adelante saldrán menos ") + names.joinIntoString (", ") + ".";
+}
 }

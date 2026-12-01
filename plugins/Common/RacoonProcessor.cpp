@@ -130,13 +130,13 @@ void RacoonProcessor::prepareToPlay (double rate, int block)
 
 void RacoonProcessor::updateTransport()
 {
-    hostPlaying = false;    // without a play head (an app on its own) only the built-in Play moves time
+    hostPlaying.store (false);    // without a play head (an app on its own) only the built-in Play moves time
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
-            if (auto b = pos->getBpm()) hostBpm = jlimit (20.0, 400.0, *b);
-            if (auto q = pos->getPpqPosition()) hostPpq = *q;
-            hostPlaying = pos->getIsPlaying();
+            if (auto b = pos->getBpm()) hostBpm.store (jlimit (20.0, 400.0, *b));
+            if (auto q = pos->getPpqPosition()) hostPpq.store (*q);
+            hostPlaying.store (pos->getIsPlaying());
         }
 }
 
@@ -182,15 +182,15 @@ void RacoonProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi
 
     // the built-in sequencer and the on-screen keyboard: notes for the plugin, or a little song for an effect
     extraMidi.clear();
-    const bool realHostPlaying = hostPlaying;
-    const double realHostPpq = hostPpq;
+    const bool realHostPlaying = hostPlaying.load();
+    const double realHostPpq = hostPpq.load();
     runSequencer (extraMidi, n);
     // automation: follows the DAW when it plays, the built-in Play otherwise; CC in the incoming MIDI moves its lane
-    automation.process (midi, automation.clock (realHostPlaying, realHostPpq, seqPlay.load(), hostBpm, n), n);
+    automation.process (midi, automation.clock (realHostPlaying, realHostPpq, seqPlay.load(), hostBpm.load(), n), n);
     keyboardState.processNextMidiBuffer (extraMidi, 0, n, true);
     if (hasDemoSource() && outCh > 0 && demoSourceOn.load())
     {
-        demoVoice.setBeat (seqPlay.load() && demoSourceKind() == PreviewSound::Kind::mix, hostBpm, seqBeat);
+        demoVoice.setBeat (seqPlay.load() && demoSourceKind() == PreviewSound::Kind::mix, hostBpm.load(), seqBeat);
         demoVoice.render (buffer, demoPlaysNotes() ? extraMidi : noMidi, 0, n, 0.6f);
     }
     if (acceptsMidi() && ! extraMidi.isEmpty()) midi.addEvents (extraMidi, 0, n, 0);
@@ -325,8 +325,22 @@ void RacoonProcessor::ensurePattern()
     patternReady = true;
     seqBars.store (jlimit (1, 8, demoBars()));
     seqBpm.store (demoBpm());
+    auto demo = demoPattern();
+    publishPattern (demo);
     const SpinLock::ScopedLockType l (seqLock);
-    pattern = demoPattern();
+    pattern = std::move (demo);
+}
+
+// hands a copy of the pattern to the audio thread. Both sides hold the lock only for a swap, so the audio thread never
+// waits and never skips a block's notes: if it cannot take the lock it keeps playing the pattern it already has.
+void RacoonProcessor::publishPattern (std::vector<SeqNote> copy)
+{
+    {
+        const SpinLock::ScopedLockType l (handoffLock);
+        pendingPattern.swap (copy);
+        pendingReady = true;
+    }
+    // "copy" now holds what the audio thread gave back (or an older pending one) and is freed here, off the audio thread
 }
 
 void RacoonProcessor::restoreDemoPattern()
@@ -368,6 +382,7 @@ void RacoonProcessor::setPattern (std::vector<SeqNote> notes, bool undoable)
     }
     // stable: notes that start together keep their order, so an undo gives back exactly the same list
     std::stable_sort (notes.begin(), notes.end(), [] (const SeqNote& a, const SeqNote& b) { return a.start < b.start; });
+    publishPattern (notes);
     const SpinLock::ScopedLockType l (seqLock);
     pattern.swap (notes);
 }
@@ -392,7 +407,7 @@ void RacoonProcessor::setSeqPlaying (bool on)   { seqPlay.store (on); }
 
 void RacoonProcessor::runSequencer (MidiBuffer& out, int n)
 {
-    hostRunning.store (hostPlaying);
+    hostRunning.store (hostPlaying.load());
     const bool play = seqPlay.load();
     if (! play)
     {
@@ -409,7 +424,7 @@ void RacoonProcessor::runSequencer (MidiBuffer& out, int n)
     }
     if (! seqWas) { seqBeat = 0.0; seqWas = true; }
 
-    const double tempo = hostPlaying ? hostBpm : seqBpm.load();
+    const double tempo = hostPlaying.load() ? hostBpm.load() : seqBpm.load();
     const double len = 4.0 * seqBars.load();
     const double bps = tempo / 60.0 / sr;
     const double b0 = std::fmod (seqBeat, len), span = bps * n;
@@ -420,18 +435,21 @@ void RacoonProcessor::runSequencer (MidiBuffer& out, int n)
         if (d >= span) return -1;
         return jlimit (0, n - 1, (int) (d / bps));
     };
-    SpinLock::ScopedTryLockType lock (seqLock);
-    if (lock.isLocked())
+    {
+        // take the newest pattern if there is one (a swap: no allocation, no waiting)
+        SpinLock::ScopedTryLockType lock (handoffLock);
+        if (lock.isLocked() && pendingReady) { audioPattern.swap (pendingPattern); pendingReady = false; }
+    }
     {
         // note-offs first, so a note that ends where the next one starts is let go before it sounds again
-        for (auto& nt : pattern)
+        for (auto& nt : audioPattern)
         {
             if (nt.start >= len) continue;
             const int ch = jlimit (1, 16, nt.channel), p = jlimit (0, 127, nt.pitch);
             const int off = offsetOf (std::fmod (std::min (nt.start + nt.length, len), len));
             if (off >= 0 && seqSounding[ch - 1][(size_t) p]) { out.addEvent (MidiMessage::noteOff (ch, p), off); seqSounding[ch - 1][(size_t) p] = false; }
         }
-        for (auto& nt : pattern)
+        for (auto& nt : audioPattern)
         {
             if (nt.start >= len) continue;
             const int ch = jlimit (1, 16, nt.channel), p = jlimit (0, 127, nt.pitch);
@@ -447,7 +465,7 @@ void RacoonProcessor::runSequencer (MidiBuffer& out, int n)
     seqBeat = std::fmod (b0 + span, len);
     seqUiBeat.store (seqBeat);
     // the plugin sees a running transport, so arpeggiators, LFOs in sync and Mole's lanes move without a DAW
-    if (! hostPlaying) { hostPlaying = true; hostPpq = b0; hostBpm = tempo; }
+    if (! hostPlaying.load()) { hostPlaying.store (true); hostPpq.store (b0); hostBpm.store (tempo); }
 }
 
 void RacoonProcessor::runDsp (AudioBuffer<float>& buffer, MidiBuffer& midi)

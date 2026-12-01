@@ -48,6 +48,26 @@ Efectos de Racoon (57 en el navegador, pestaña Efectos):
 - Vinilo, Reductor, Filtro automatico, Multibanda y Bus de bateria ya suenan al cargarlos.
 - El modo Paralelo del compresor mezcla una copia aplastada debajo del original, como en Nueva York.
 
+Novedades del 30 de noviembre (revision del codigo: nada cambia en lo que ves ni en lo que suena):
+- GitHub compila Racoon para Mac: el flujo "Racoon para Mac" arma el .dmg con los 16 plugins y las muestras adentro,
+  para Apple Silicon e Intel. Queda en Artifacts y, al etiquetar una version, en Releases. Si el repositorio tiene los
+  secrets de Apple, el .dmg sale firmado y notarizado y abre en cualquier Mac sin avisos; sin ellos sale con firma local.
+- Las pruebas corren solas en cada pull request y en cada cambio a main (FamilyTest, BadgerTest, HamsterTest, FxTest
+  y RacoonTest, en Linux).
+- El modelo para separar en stems se revisa con su huella SHA-256, en el instalador y dentro de Racoon. Si el archivo
+  no es el esperado, no se usa.
+- El instalador ya no borra lo que guardaste en Musica/Racoon/Muestras Racoon. Al armar la biblioteca completa, la
+  anterior se va a la Papelera.
+- El diccionario de traducciones, Aleatoria, el recetario y las piezas de audio compartidas tienen una sola copia
+  (plugins/Shared); el estudio usa esa misma.
+- Session.cpp se partio: Variar sonidos, Mezcla automatica, el certificado de pista limpia, Tarareo y Modo DJ viven
+  en su propio archivo (SessionVariedad, SessionMezcla, SessionCertificado, SessionTarareo, SessionDj).
+- Hamster exporta el audio de un patron con sus reverbs de convolucion ya cargadas en cualquier computadora
+  (antes esperaba un cuarto de segundo y en una maquina lenta el arranque podia salir seco).
+- El secuenciador de los plugins ya no se salta notas si la ventana esta leyendo la secuencia en ese instante.
+- Renombrar una pista o un clip ya no detiene el programa mientras la ventana esta abierta.
+- Los efectos nativos despiertan con una nota MIDI y aguantan que el anfitrion les pase menos canales, igual que los plugins.
+
 Novedades del 19 de noviembre (los cinco nuevos en cada genero y Aleatoria con el recetario de cada genero):
 - Al elegir un genero, el bloque ya trae a los nuevos donde ese genero los usa. Marmot arpegia en trance, psytrance,
   progressive, melodic techno, synthwave, electro, hardstyle, future bass, indie dance, nu disco, disco y pop, y toca

@@ -1,25 +1,9 @@
-#include "Session.h"
-#include "AudioTools.h"
-#include <set>
-#include "CrashLog.h"
-#include <map>
-#include "Muestras.h"
-#include "Behaviour.h"
-#include "fx/NativeFx.h"
-#include "Devices.h"
-#include "SoundLibrary.h"
-#include "I18n.h"
-#include "Genres.h"
-#include "Tarareo.h"
-#include "DJ.h"
-#include "Gusto.h"
-#include "Arranger.h"
-#include "ui/Recetario.h"
-#include "ui/Aleatorio.h"
+#include "SessionPartes.h"
 
 namespace racoon
 {
 using namespace juce;
+using namespace sesion_partes;
 
 namespace
 {
@@ -1638,11 +1622,6 @@ int Session::splitHamsterOutputs (te::AudioTrack& t, int numOutputs)
 // Every channel has its part: drums (Hamster), bass (Badger), pads (Dormouse), chords (Chipmunk), melody (Squirrel),
 // guitar (Ferret), choir (Porcupine), percussion (Mole), a loop through Skunk and a voice through Chinchilla.
 // Phrase 1 presents, phrase 2 adds chords and melody, phrase 3 is the break (no kick), phrase 4 has everything.
-#include "Variedad.inc"
-#include "Mezcla.inc"
-#include "Certificado.inc"
-#include "TarareoSession.inc"
-#include "DjSession.inc"
 
 namespace
 {
