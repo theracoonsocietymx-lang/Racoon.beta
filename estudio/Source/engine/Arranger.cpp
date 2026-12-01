@@ -1784,10 +1784,32 @@ static Result buildRola (Session& s, const Array<te::AudioTrack*>& selected, dou
         std::map<Part, int> seen;
         for (size_t si = 0; si < sections.size(); ++si) { occ[si] = seen[sections[si].part]++; ++nOcc[sections[si].part]; }
     }
+    // a second percussion kit (Mole next to Hamster's groove) is one more layer, not a part of the groove: it comes
+    // in for the second half of the drops and estribillos and the last phrase of a build-up (hack 33)
+    std::vector<bool> extraKit (plans.size(), false);
+    {
+        bool groove = false;
+        for (size_t i = 0; i < plans.size(); ++i)
+            if (! plans[i].isAudio && plans[i].kind == Kind::drums)
+            {
+                bool hand = false;
+                for (auto& [r, bars] : plans[i].loop) if (isHand (r)) hand = true;
+                const bool onlyKick = plans[i].loop.size() == 1 && plans[i].loop.count (Role::kick) > 0;
+                if (onlyKick) continue;
+                if (groove && hand) extraKit[i] = true;
+                groove = true;
+            }
+    }
     auto sounds = [&] (int planIndex, Role r, size_t si, int b)
     {
         const auto& sec = sections[si];
         const auto& p = plans[(size_t) planIndex];
+        if (extraKit[(size_t) planIndex])
+        {
+            const bool big = sec.part == Part::drop || sec.part == Part::drop2 || sec.part == Part::chorus;
+            const bool lastOfBuild = sec.part == Part::build && b >= sec.bars - phraseBars;
+            if (! ((big && b >= sec.bars / 2) || lastOfBuild)) return false;
+        }
         const bool single = p.isAudio || p.kind == Kind::single;
         const int rank = single ? rankOf[(size_t) planIndex] : 0;
         const int count = single ? counts[r] : 1;
@@ -2042,12 +2064,12 @@ void acomodarBloque (Session& s, int bars)
         };
         if (j.drums)
         {
-            // a kit: the kick track never falls; Mole (the percussion) comes in with the lead
+            // a kit: the kick track never falls; Mole (the second percussion) comes in for the second half
             const bool kickTrack = j.track->getName().containsIgnoreCase ("kick");
             const bool percKit = j.role == Role::perc && ! kickTrack && ! j.track->getName().containsIgnoreCase ("groove");
             for (int b = 0; b < bars; ++b)
             {
-                if (percKit && b < 4) continue;
+                if (percKit && b < 8) continue;
                 if (perBar[(size_t) b].empty() && kickTrack) { if (auto d = donorFor (b); d >= 0) copyBar (b, d); }
                 else copyBar (b, b);
             }
@@ -2099,11 +2121,26 @@ void acomodarBloque (Session& s, int bars)
     {
         s.deleteRange ({ w.track }, 0.0, end);
         if (w.notes.empty()) continue;
-        if (auto* clip = s.createMidiClip (*w.track, { te::BeatPosition::fromBeats (0.0), te::BeatPosition::fromBeats (end) }, w.name))
+        // one clip for each run of phrases where the channel plays: a phrase where it rests has no clip, so ALEATORIA
+        // (which writes inside a clip) keeps it silent
+        const int phrases = (bars + 3) / 4;
+        std::vector<bool> on ((size_t) phrases, false);
+        for (auto& n : w.notes) on[(size_t) jlimit (0, phrases - 1, (int) std::floor (n.beat / (4.0 * bpb) + 1.0e-9))] = true;
+        for (int a = 0; a < phrases; )
         {
-            auto& seq = clip->getSequence();
-            for (auto& n : w.notes)
-                seq.addNote (jlimit (0, 127, n.pitch), te::BeatPosition::fromBeats (n.beat), te::BeatDuration::fromBeats (jmax (0.03, jmin (n.len, end - n.beat))), jlimit (1, 127, n.vel), 0, um);
+            if (! on[(size_t) a]) { ++a; continue; }
+            int b = a;
+            while (b < phrases && on[(size_t) b]) ++b;
+            const double c0 = a * 4.0 * bpb, c1 = jmin (end, b * 4.0 * bpb);
+            if (auto* clip = s.createMidiClip (*w.track, { te::BeatPosition::fromBeats (c0), te::BeatPosition::fromBeats (c1) }, w.name))
+            {
+                auto& seq = clip->getSequence();
+                for (auto& n : w.notes)
+                    if (n.beat >= c0 - 1.0e-6 && n.beat < c1 - 1.0e-6)
+                        seq.addNote (jlimit (0, 127, n.pitch), te::BeatPosition::fromBeats (n.beat - c0),
+                                     te::BeatDuration::fromBeats (jmax (0.03, jmin (n.len, c1 - n.beat))), jlimit (1, 127, n.vel), 0, um);
+            }
+            a = b;
         }
     }
 }

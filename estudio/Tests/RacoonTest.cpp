@@ -674,14 +674,22 @@ int main (int argc, char** argv)
             double end = 0.0;
             for (auto* c : t->getClips())
                 end = jmax (end, e.tempoSequence.toBeats (c->getPosition().getEnd()).inBeats());
-            if (end >= 63.99) ++full; else shortOnes << t->getName() << " (" << String (end, 1) << ") ";
+            // every channel plays in the block, and its clips start and end on the one of a phrase of 4 bars
+            // (each channel has its turns: a phrase where it rests has no clip)
+            bool onPhrases = ! t->getClips().isEmpty();
+            for (auto* c : t->getClips())
+            {
+                const double a = e.tempoSequence.toBeats (c->getPosition().getStart()).inBeats(), b = e.tempoSequence.toBeats (c->getPosition().getEnd()).inBeats();
+                onPhrases = onPhrases && std::abs (a / 16.0 - std::round (a / 16.0)) < 1.0e-6 && std::abs (b / 16.0 - std::round (b / 16.0)) < 1.0e-6 && b <= 64.01;
+            }
+            if (onPhrases && end > 15.99) ++full; else shortOnes << t->getName() << " (" << String (end, 1) << ") ";
         }
         // the newer animals the genre of the start block uses (Marmot, Opossum, Otter, Beaver)
         int nuevos = 0;
         for (auto* t : te::getAudioTracks (e))
             for (auto* a : { "Marmot", "Opossum", "Otter", "Beaver" }) if (t->getName().startsWith (a)) ++nuevos;
         check (nuevos >= 1 && channels == 11 + nuevos, String (11 + nuevos) + " canales de instrumentos y sonidos (Kick y Groove aparte, " + String (nuevos) + " de los nuevos): " + String (channels));
-        check (full == channels, "todos los canales cubren el bloque de 64 tiempos " + shortOnes);
+        check (full == channels, "todos los canales tocan en el bloque, con sus clips en frases de 4 compases " + shortOnes);
         check (te::getAudioTracks (e).size() == 13 + nuevos, "con los 2 retornos");
         check (countNotes (e) > 400, "notas del bloque: " + String (countNotes (e)));
         if (havePlugins)
@@ -1097,7 +1105,7 @@ int main (int argc, char** argv)
             Array<te::AudioTrack*> tracks;
             for (auto* t : te::getAudioTracks (ge)) if (t->getName() != "Reverb" && t->getName() != "Delay") tracks.add (t);
             const int clipsBefore = [&] { int n = 0; for (auto* t : tracks) n += t->getClips().size(); return n; }();
-            s.copyRange (tracks, 6.0, 22.0);
+            s.copyRange (tracks, 26.0, 42.0);      // across the phrases 2 and 3: the channels of both turns
             ge.getUndoManager().beginNewTransaction();
             auto pasted = s.pasteAt (*tracks.getFirst(), 64.0);
             const int clipsAfter = [&] { int n = 0; for (auto* t : tracks) n += t->getClips().size(); return n; }();

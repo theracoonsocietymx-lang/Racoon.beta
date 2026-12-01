@@ -72,6 +72,15 @@ Session::ResultadoTarareo Session::buildFromHum (const Genre& base, const AudioB
         if (t != nullptr) for (auto* c : t->getClips()) if (auto* mc = dynamic_cast<te::MidiClip*> (c)) return mc;
         return nullptr;
     };
+    // the melody's channels get one clip for the whole block (the block may have given them a clip per phrase)
+    auto freshClip = [this] (te::AudioTrack* t) -> te::MidiClip*
+    {
+        if (t == nullptr) return nullptr;
+        String name;
+        for (auto* c : t->getClips()) if (dynamic_cast<te::MidiClip*> (c) != nullptr) { name = c->getName(); break; }
+        deleteRange ({ t }, 0.0, 64.0);
+        return createMidiClip (*t, { te::BeatPosition::fromBeats (0.0), te::BeatPosition::fromBeats (64.0) }, name);
+    };
     auto clear = [um] (te::MidiClip* c, std::function<bool (int)> which)
     {
         if (c == nullptr) return;
@@ -104,12 +113,12 @@ Session::ResultadoTarareo Session::buildFromHum (const Genre& base, const AudioB
                 }
             }
         };
-        if (auto* hook = clipOf (trackNamed (String::fromUTF8 ("Squirrel · "))))
+        if (auto* hook = freshClip (trackNamed (String::fromUTF8 ("Squirrel · "))))
         {
             clear (hook, [] (int) { return true; });
             lay (hook, 4, 0, 50, 86, true);
         }
-        if (auto* voice = clipOf (trackNamed (String::fromUTF8 ("Chinchilla · "))))
+        if (auto* voice = freshClip (trackNamed (String::fromUTF8 ("Chinchilla · "))))
         {
             // in the voice's range (E3 to A4): the whole melody moved by octaves, so the contour stays
             std::vector<int> ps;

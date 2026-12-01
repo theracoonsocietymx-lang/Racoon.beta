@@ -347,15 +347,26 @@ int Session::nivelar (double fromBeat, double toBeat)
     }
     file.deleteFile();
     if (kick < -65.0f) return 0;     // without a kick there is no reference
-    int moved = 0;
-    for (auto& m : medidas)
+    // the change of each channel, then one common offset so the whole mix goes into the master as loud as it went
+    // before (the master chain and its limiter were set for that level): only the balance moves
+    std::vector<float> change (medidas.size(), 0.0f);
+    double before = 0.0, after = 0.0;
+    for (size_t i = 0; i < medidas.size(); ++i)
     {
-        if (m.papel == P::kick) continue;
-        auto* v = m.t->getVolumePlugin();
+        const auto& m = medidas[i];
+        if (m.papel != P::kick) change[i] = jlimit (-18.0f, 12.0f, (kick + target (m.papel, m.answer)) - m.lufs);
+        before += std::pow (10.0, m.lufs / 10.0);
+        after += std::pow (10.0, (m.lufs + change[i]) / 10.0);
+    }
+    const float common = before > 0.0 && after > 0.0 ? (float) (10.0 * std::log10 (before / after)) : 0.0f;
+    int moved = 0;
+    for (size_t i = 0; i < medidas.size(); ++i)
+    {
+        auto* v = medidas[i].t->getVolumePlugin();
         if (v == nullptr) continue;
-        const float change = jlimit (-18.0f, 12.0f, (kick + target (m.papel, m.answer)) - m.lufs);
-        if (std::abs (change) < 0.5f) continue;
-        v->setVolumeDb (jlimit (-40.0f, 6.0f, v->getVolumeDb() + change));
+        const float c = change[i] + common;
+        if (std::abs (c) < 0.3f) continue;
+        v->setVolumeDb (jlimit (-40.0f, 6.0f, v->getVolumeDb() + c));
         ++moved;
     }
     edit->state.setProperty ("racoonNivelado", true, nullptr);

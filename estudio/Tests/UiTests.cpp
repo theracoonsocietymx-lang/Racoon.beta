@@ -2179,9 +2179,12 @@ int runUiTests (Session& s, const File& out)
             check (p2 != nullptr, "sin selección, el botón del pincel abre Crear la rola completa con los compases donde más canales suenan");
             if (p2 != nullptr)
             {
+                const int wanted = (int) arranger::plan (p2->totalBars(), arranger::Forma::rola, arranger::familiaDe (s)).size();
+                const int barsWanted = p2->totalBars();
                 p2->accept();
                 pump (800);
-                check (s.getEdit().getMarkerManager().getMarkers().size() == 11, "y arma la rola de 128 compases con sus 11 secciones");
+                check (s.getEdit().getMarkerManager().getMarkers().size() == wanted && wanted >= 7,
+                       "y arma la rola de " + String (barsWanted) + " compases con sus " + String (wanted) + " secciones");
             }
         }
 
