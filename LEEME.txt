@@ -52,7 +52,7 @@ Novedades del 30 de noviembre (revision del codigo: nada cambia en lo que ves ni
 - GitHub compila Racoon para Mac: el flujo "Racoon para Mac" arma el .dmg con los 16 plugins y las muestras adentro,
   para Apple Silicon e Intel. Queda en Artifacts y, al etiquetar una version, en Releases. Si el repositorio tiene los
   secrets de Apple, el .dmg sale firmado y notarizado y abre en cualquier Mac sin avisos; sin ellos sale con firma local.
-- Las pruebas corren solas en cada pull request y en cada cambio a main (FamilyTest, BadgerTest, HamsterTest, FxTest
+- Las pruebas corren solas en cada pull request y en cada cambio a main (FamilyTest, HamsterTest, BadgerTest, FxTest
   y RacoonTest, en Linux).
 - El modelo para separar en stems se revisa con su huella SHA-256, en el instalador y dentro de Racoon. Si el archivo
   no es el esperado, no se usa.
