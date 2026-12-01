@@ -61,6 +61,8 @@ cmake --build build
 xvfb-run -a ./build/RacoonTest_artefacts/Release/RacoonTest
 ```
 
+Las pruebas de interfaz de `RacoonTest` abren ventanas: dentro de `xvfb` necesitan un administrador de ventanas (por ejemplo `xvfb-run -a bash -c 'openbox & sleep 2; exec ./build/RacoonTest_artefacts/Release/RacoonTest'`). Sin él, X11 corta el programa con `BadAtom`.
+
 `RacoonTest` necesita `RACOON_PLUGIN_PATH` apuntando a las carpetas de los VST3 compilados, y `RACOON_MUESTRAS` apuntando a `muestras/`. Con `RACOON_SIN_UI=1` corre solo el motor y con `RACOON_ONLY_UI=1` solo la interfaz.
 
 Las mismas pruebas corren solas en GitHub (flujo "Pruebas") en cada pull request y en cada cambio a `main`.
