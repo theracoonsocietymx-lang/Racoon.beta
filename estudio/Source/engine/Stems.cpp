@@ -129,6 +129,10 @@ bool modelReady() { return stems::looksLikeModel (modelFile().getFullPathName().
 
 URL modelUrl() { return URL ("https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-4s-f16.bin"); }
 
+// SHA-256 of the exact model Racoon was tested with: a file that does not match is not loaded
+// (the same value is checked by "Instalar Racoon.command")
+static const char* modelSha256() { return "72b17c42d308982ddb5069bc3bf48b81a5aac4cb6516e4366c0fa7cef6df0064"; }
+
 bool downloading() { return fetching.load(); }
 
 void downloadModel (std::function<void (float)> progress, std::function<void (bool, const String&)> done)
@@ -171,7 +175,10 @@ void downloadModel (std::function<void (float)> progress, std::function<void (bo
             }
         }
         else msg = String::fromUTF8 ("Sin conexión con huggingface.co");
-        if (stems::looksLikeModel (tmp.getFullPathName().toStdString()) && tmp.moveFileTo (dest)) ok = true;
+        const bool looksRight = stems::looksLikeModel (tmp.getFullPathName().toStdString());
+        const bool hashRight = looksRight && Session::sha256Of (tmp).equalsIgnoreCase (modelSha256());
+        if (looksRight && ! hashRight && msg.isEmpty()) msg = String::fromUTF8 ("El modelo descargado no es el esperado (la huella no coincide)");
+        if (hashRight && tmp.moveFileTo (dest)) ok = true;
         else
         {
             tmp.deleteFile();

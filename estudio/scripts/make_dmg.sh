@@ -6,6 +6,7 @@ APP="$1"; NAME="$2"; VERSION="$3"; OUTDIR="$4"; shift 4
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 BG="$ROOT/Resources/dmg/background.png"
+source "$HERE/firma_mac.sh"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -16,7 +17,7 @@ if [ $# -gt 0 ]; then
   mkdir -p "$PLUG"
   for b in "$@"; do
     ditto "$b" "$PLUG/$(basename "$b")"
-    codesign --force --deep -s - "$PLUG/$(basename "$b")"
+    racoon_sign "$PLUG/$(basename "$b")"
   done
 fi
 # Muestras Racoon viaja dentro de la app: al abrirla por primera vez se copia a Musica/Racoon
@@ -30,8 +31,8 @@ if [ -n "$RACOON_EFECTOS_DIR" ] && [ -f "$RACOON_EFECTOS_DIR/.racoon-efectos-gra
   echo "   (con Efectos por genero adentro: $(du -sh "$RACOON_EFECTOS_DIR" | cut -f1))" >&2
   ditto "$RACOON_EFECTOS_DIR" "$STAGE_APP/Contents/Resources/Efectos por género"
 fi
-# firma ad hoc: lo de adentro primero, despues la app (sella los recursos)
-codesign --force --deep -s - "$STAGE_APP"
+# firma: lo de adentro primero, despues la app (sella los recursos)
+racoon_sign "$STAGE_APP" app
 xattr -cr "$STAGE_APP" 2>/dev/null || true
 
 mkdir -p "$OUTDIR"

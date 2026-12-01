@@ -1,0 +1,23 @@
+# compilaciones
+build/
+build-*/
+dist/
+Instalador/
+.tools/
+
+# dependencias que bajan los scripts
+plugins/JUCE/
+estudio/tracktion_engine/
+
+# Python
+__pycache__/
+*.pyc
+
+# sistema
+.DS_Store
+Thumbs.db
+
+# secretos: nunca se suben
+.env
+*.p12
+*.mobileprovision
