@@ -29,7 +29,7 @@ permissions:
 jobs:
   mac:
     name: Racoon y los 16 plugins
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 360
     env:
       RACOON_TODO: "1"
