@@ -327,6 +327,11 @@ MainComponent::MainComponent (Session& s)
     vs.openClipEditor = [this] (te::Clip* c) { openClipEditor (c); };
     vs.setPianoScale = [this] (int root, bool minor) { pianoRoll.setScale (root, minor); };
     vs.showHint = [this] (const String& t) { transientHint = t; transientUntil = Time::getMillisecondCounter() + 6000; repaint (statusBounds()); };
+    session.onNoAudioOutput = [this]
+    {
+        vs.showHint (::racoon::i18n::tr (String::fromUTF8 ("Play no arranca porque Racoon no tiene salida de audio. Elige tu salida (bocinas, audífonos o interfaz) en Audio y MIDI.")));
+        showAudioSettings (session.engine);
+    };
     vs.focusArrangement = [this] { arrangement.grabKeyboardFocus(); };
     vs.automateParameter = [this] (te::Track& t, te::AutomatableParameter& p) { arrangement.showAutomationFor (t, p); };
     vs.trackChosen = [this] (te::Track& t)

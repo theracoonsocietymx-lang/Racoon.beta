@@ -337,6 +337,18 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    // RACOON_PLAY=1: a new block, Play, and where the transport is after 3 seconds
+    if (SystemStats::getEnvironmentVariable ("RACOON_PLAY", {}).isNotEmpty())
+    {
+        Session s (engine, uiB);
+        s.newProject (true, false, &defaultGenre());
+        auto& dm = engine.getDeviceManager().deviceManager;
+        std::cout << "device " << (dm.getCurrentAudioDevice() != nullptr ? dm.getCurrentAudioDevice()->getName() : String ("NINGUNO")) << std::endl;
+        s.togglePlay();
+        MessageManager::getInstance()->runDispatchLoopUntil (3000);
+        std::cout << "playing " << (int) s.getTransport().isPlaying() << " pos " << s.getTransport().getPosition().inSeconds() << std::endl;
+        return 0;
+    }
     // RACOON_MAPA=house,techno: the block of each genre and the song made from it, bar by bar, channel by channel
     if (auto ids = SystemStats::getEnvironmentVariable ("RACOON_MAPA", {}); ids.isNotEmpty())
     {

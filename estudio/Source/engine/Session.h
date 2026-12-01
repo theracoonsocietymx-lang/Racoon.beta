@@ -255,6 +255,8 @@ public:
 
     // callback for the interface when something changed outside of a ValueTree
     std::function<void()> onStructureChanged;
+    // Play found no audio output and could not open one: the window says so and opens Audio y MIDI
+    std::function<void()> onNoAudioOutput;
 
     // ---------------------------------------------------------------- mute and solo
     // On audio and instrument channels, mute and solo act on what the song plays (the clips), not on the channel:

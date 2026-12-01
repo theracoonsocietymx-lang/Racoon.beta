@@ -994,8 +994,22 @@ void Session::quantise (te::MidiClip& clip, double grid, float strength)
 void Session::togglePlay()
 {
     auto& tr = getTransport();
-    if (tr.isPlaying()) tr.stop (false, false);
-    else tr.play (false);
+    if (tr.isPlaying()) { tr.stop (false, false); return; }
+    // without an audio output the transport does not move at all (the audio card drives it): Racoon lost it, often
+    // after plugging or unplugging headphones or an interface. Open it again (the last one, or the Mac's default);
+    // if there is still none, say so
+    auto& dm = engine.getDeviceManager().deviceManager;
+    if (dm.getCurrentAudioDevice() == nullptr)
+    {
+        dm.restartLastAudioDevice();
+        if (dm.getCurrentAudioDevice() == nullptr) dm.initialiseWithDefaultDevices (0, 2);
+        if (dm.getCurrentAudioDevice() == nullptr)
+        {
+            if (onNoAudioOutput) onNoAudioOutput();
+            return;
+        }
+    }
+    tr.play (false);
 }
 
 void Session::stop()
