@@ -2473,6 +2473,11 @@ void Session::buildBlockTemplate (const Genre& g)
         }
     }
 
+    // ---- one instrument per job in each phrase: the newer animals take turns with the others instead of piling up,
+    // the kick and the bass play the whole block (RACOON_BLOQUE_ORIGINAL=1: the block as it was written above)
+    if (SystemStats::getEnvironmentVariable ("RACOON_BLOQUE_ORIGINAL", {}).isEmpty())
+        racoon::arranger::acomodarBloque (*this, (int) bars);
+
     // ---- levels and space
     setVolume (kickT, 0.0f); setVolume (drums, hasDrums ? -1.0f : -6.0f); setVolume (bass, -2.0f); setVolume (pad, hasDrums ? -9.0f : -4.0f); setVolume (keys, -9.0f);
     setVolume (hook, -10.0f);  setVolume (gtr, g.guitar ? -8.0f : -11.0f); setVolume (choir, -10.0f); setVolume (perc, -12.0f);
@@ -2513,6 +2518,8 @@ void Session::buildBlockTemplate (const Genre& g)
     }
     // ---- the mix: every part with its chain, the master set for the genre
     if (SystemStats::getEnvironmentVariable ("RACOON_SIN_MEZCLA", {}).isEmpty()) autoMix (true);
+    // the levels measured, not guessed: each preset of this block at its place next to the kick
+    if (SystemStats::getEnvironmentVariable ("RACOON_SIN_NIVELES", {}).isEmpty()) nivelar (0.0, beats);
 
     getTransport().setLoopRange ({ 0_tp, edit->tempoSequence.toTime (bp (beats)) });
     getTransport().looping = true;

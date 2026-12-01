@@ -195,6 +195,12 @@ public:
     // the kick, width) and the master set for the genre. Returns how many channels got their chain. Runs again
     // without piling up (it replaces its own chains).
     int autoMix (bool masterToo = true);
+    // NIVELES: each channel of the block played alone through its own chain (no master), its loudness measured, and
+    // its fader moved so the parts sit where an engineer puts them next to the kick (the bass right under it, the
+    // pads well under the lead). The presets of a block come out at very different levels; this is what evens them.
+    // fromBeat..toBeat: the part of the song to measure (by default the block's 16 bars); each channel is measured
+    // in the 8 bars of it where it plays most. Returns how many faders moved.
+    int nivelar (double fromBeat = 0.0, double toBeat = 64.0);
     // render, measure (loudness, bands, stereo, crest) and correct, up to `passes` times; one line per pass
     // Tarareo a rola: a block of the genre built around a hummed melody and a beatbox recorded at its tempo (either can
     // be missing). The key and the progression come from the melody; Squirrel plays it, Chinchilla sings it in the last

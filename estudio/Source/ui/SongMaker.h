@@ -29,6 +29,7 @@ private:
     Session& session;
     juce::Array<te::AudioTrack*> tracks;
     double start, end;
+    arranger::Familia familia = arranger::Familia::club;   // the genre's family: the shape of the song
     juce::StringArray found;
     juce::Slider minutes;
     juce::TextButton createButton { "CREAR LA ROLA" }, cancelButton { "CANCELAR" };

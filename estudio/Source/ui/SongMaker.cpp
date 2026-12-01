@@ -32,21 +32,24 @@ SongMakerPanel::SongMakerPanel (Session& s, Array<te::AudioTrack*> t, double a, 
     : session (s), tracks (std::move (t)), start (a), end (b)
 {
     found = arranger::describe (session, tracks, start, end);
+    familia = arranger::familiaDe (session);
     const double bpm = session.getBpm();
-    const double lo = arranger::minutesForBars (arranger::minBars(), bpm), hi = arranger::minutesForBars (arranger::maxBars(), bpm);
+    const auto forma = arranger::Forma::rola;
+    const double lo = arranger::minutesForBars (arranger::minBars (forma, familia), bpm), hi = arranger::minutesForBars (arranger::maxBars (forma, familia), bpm);
+    const int standard = familia == arranger::Familia::cancion ? 96 : 136;
     minutes.setSliderStyle (Slider::LinearHorizontal);
     minutes.setRange (lo, hi, 0.0);
     minutes.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
-    minutes.setDoubleClickReturnValue (true, arranger::minutesForBars (128, bpm));
+    minutes.setDoubleClickReturnValue (true, arranger::minutesForBars (standard, bpm));
     minutes.onValueChange = [this]
     {
-        // only the lengths the shape allows: 64, 88, 128, 168 or 208 bars
+        // only the lengths the shape allows (club 96, 136, 152, 184; canción 64, 96, 120)
         const double bpmNow = session.getBpm();
-        const double snapped = arranger::minutesForBars (arranger::barsForMinutes (minutes.getValue(), bpmNow), bpmNow);
+        const double snapped = arranger::minutesForBars (arranger::barsForMinutes (minutes.getValue(), bpmNow, arranger::Forma::rola, familia), bpmNow);
         if (std::abs (snapped - minutes.getValue()) > 1.0e-9) minutes.setValue (snapped, dontSendNotification);
         repaint();
     };
-    setMinutes (arranger::minutesForBars (128, bpm));
+    setMinutes (arranger::minutesForBars (standard, bpm));
     addAndMakeVisible (minutes);
     addAndMakeVisible (createButton);
     addAndMakeVisible (cancelButton);
@@ -57,18 +60,19 @@ SongMakerPanel::SongMakerPanel (Session& s, Array<te::AudioTrack*> t, double a, 
 
 int SongMakerPanel::totalBars() const
 {
-    return arranger::barsForMinutes (minutes.getValue(), session.getBpm());
+    return arranger::barsForMinutes (minutes.getValue(), session.getBpm(), arranger::Forma::rola, familia);
 }
 
 void SongMakerPanel::setMinutes (double m)
 {
-    minutes.setValue (arranger::minutesForBars (arranger::barsForMinutes (m, session.getBpm()), session.getBpm()), sendNotificationSync);
+    minutes.setValue (arranger::minutesForBars (arranger::barsForMinutes (m, session.getBpm(), arranger::Forma::rola, familia), session.getBpm()), sendNotificationSync);
 }
 
 arranger::Result SongMakerPanel::create()
 {
     arranger::Options o;
     o.totalBars = totalBars();
+    o.familia = familia;
     return arranger::build (session, tracks, start, end, o);
 }
 
@@ -117,7 +121,7 @@ void SongMakerPanel::paint (Graphics& g)
                 minutes.getRight() + 12, minutes.getY(), getWidth() - minutes.getRight() - 36, minutes.getHeight(), Justification::centredLeft);
 
     // the sections to scale: name on top, the minute it starts below
-    const auto secs = arranger::plan (bars);
+    const auto secs = arranger::plan (bars, arranger::Forma::rola, familia);
     auto pa = planArea.toFloat();
     const float bandY = pa.getY() + 22.0f, bandH = 34.0f;
     for (auto& sec : secs)
@@ -156,9 +160,11 @@ void SongMakerPanel::paint (Graphics& g)
 
     g.setColour (S::inkSoft);
     g.setFont (Fonts::body (12.5f));
-    g.drawFittedText (::racoon::i18n::tr (String::fromUTF8 ("Tu loop se copia hasta el final y solo se le quitan capas. Intro con acordes y hats, en el verso entran bombo y bajo, "
-                                                            "la subida los saca sus dos últimos compases y calla una corchea antes del estribillo, el estribillo lleva todo, "
-                                                            "el puente descansa sin bombo ni bajo y el final saca una capa a la vez hasta que queda un solo sonido.")),
+    g.drawFittedText (::racoon::i18n::tr (String::fromUTF8 (familia == arranger::Familia::cancion
+                          ? "Forma de canción. En cada compás suena un solo instrumento por función: un bajo, un pad, unos acordes, una melodía y, en sus huecos, una respuesta. "
+                            "Los otros canales de la misma función se turnan por sección. El bombo no se cae a media sección."
+                          : "Forma de club, como la tocan los DJs. En cada compás suena un solo instrumento por función: un bajo, un pad, unos acordes, una melodía y, en sus huecos, una respuesta. "
+                            "Los otros canales de la misma función se turnan por sección. El único silencio es una corchea antes de cada drop.")),
                       howArea, Justification::topLeft, 3);
 }
 

@@ -22,6 +22,8 @@ on:
       - "plugins/scripts/**"
       - "estudio/CMakeLists.txt"
       - "plugins/CMakeLists.txt"
+      - "estudio/Source/engine/Arranger.*"
+      - "estudio/Source/engine/Session*"
 
 permissions:
   contents: write

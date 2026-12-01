@@ -264,6 +264,104 @@ int Session::autoMix (bool masterToo)
     return channels;
 }
 
+int Session::nivelar (double fromBeat, double toBeat)
+{
+    using P = mezcla::Papel;
+    // where each part sits against the kick, in LU (loudness units), the usual club balance: the bass right under
+    // the kick, the drums a little under, the lead and the voice in front, the harmony behind them, the answers and
+    // the percussion further back, the textures at the bottom
+    auto target = [] (P papel, bool answer) -> float
+    {
+        switch (papel)
+        {
+            case P::kick:    return 0.0f;
+            case P::drums:   return -3.0f;
+            case P::bass:    return answer ? -6.0f : -1.5f;
+            case P::melody:  return answer ? -9.0f : -5.0f;
+            case P::voice:   return -5.0f;
+            case P::chords:  return -8.0f;
+            case P::guitar:  return -8.0f;
+            case P::pad:     return -11.0f;
+            case P::choir:   return -10.0f;
+            case P::perc:    return -11.0f;
+            case P::texture: return -16.0f;
+            default:         return 0.0f;
+        }
+    };
+    auto all = te::getAllTracks (*edit);
+    auto& ts = edit->tempoSequence;
+    const auto whole = te::TimeRange (ts.toTime (te::BeatPosition::fromBeats (fromBeat)), ts.toTime (te::BeatPosition::fromBeats (toBeat)));
+    // each channel is measured in the 8 bars (of fromBeat..toBeat) where it plays most notes: a pad that only plays
+    // the first half is measured there, not in a half where it rests
+    auto windowOf = [&] (te::AudioTrack& t) -> te::TimeRange
+    {
+        const double span = jmin (32.0, toBeat - fromBeat);
+        double best = fromBeat;
+        int most = -1;
+        for (double w = fromBeat; w + span <= toBeat + 1.0e-6; w += span)
+        {
+            int n = 0;
+            for (auto* c : t.getClips())
+                if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    for (auto* nt : mc->getSequence().getNotes())
+                    {
+                        const double at = mc->getContentStartBeat().inBeats() + nt->getStartBeat().inBeats();
+                        if (at >= w - 1.0e-6 && at < w + span - 1.0e-6) ++n;
+                    }
+            if (n > most) { most = n; best = w; }
+        }
+        return { ts.toTime (te::BeatPosition::fromBeats (best)), ts.toTime (te::BeatPosition::fromBeats (best + span)) };
+    };
+    auto file = File::getSpecialLocation (File::tempDirectory).getChildFile ("racoon-nivel-" + String (Random::getSystemRandom().nextInt()) + ".wav");
+    struct Medida { te::AudioTrack* t; P papel; bool answer; float lufs; };
+    std::vector<Medida> medidas;
+    float kick = -100.0f;
+    for (auto* t : te::getAudioTracks (*edit))
+    {
+        const auto papel = papelDe (*this, *t);
+        if (papel == P::none || papel == P::reverb || papel == P::delay || isTrackMuted (*t)) continue;
+        bool plays = false;
+        for (auto* c : t->getClips())
+            if (c->getEditTimeRange().getStart() < whole.getEnd() && c->getEditTimeRange().getEnd() > whole.getStart()) { plays = true; break; }
+        if (! plays) continue;
+        const auto range = windowOf (*t);
+        const auto name = t->getName().toLowerCase();
+        const bool answer = name.contains ("campana") || name.contains ("arpegio") || name.contains (String::fromUTF8 ("gruñido"))
+                            || (papel == P::melody && familyPluginOf (*t) != nullptr && Catalog::animalFor (familyPluginOf (*t)->getName()) != "Squirrel");
+        BigInteger bits;
+        bits.setBit (all.indexOf (t));
+        for (auto* f = t->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) bits.setBit (all.indexOf (f));
+        ExportOptions o;
+        o.destination = file;
+        o.sampleRate = 44100.0;
+        o.stems = true;              // no master chain: the channel as it goes into the mix
+        o.tailSeconds = 0.0;
+        if (! renderTracks (bits, file, o, range).wasOk()) continue;
+        AudioBuffer<float> buf;
+        double sr = 44100.0;
+        if (! audio::readFile (engine, file, buf, sr)) continue;
+        const float l = audio::measureLoudness (buf, sr).integratedLufs;
+        if (l < -65.0f) continue;    // silent there: nothing to measure
+        medidas.push_back ({ t, papel, answer, l });
+        if (papel == P::kick) kick = jmax (kick, l);
+    }
+    file.deleteFile();
+    if (kick < -65.0f) return 0;     // without a kick there is no reference
+    int moved = 0;
+    for (auto& m : medidas)
+    {
+        if (m.papel == P::kick) continue;
+        auto* v = m.t->getVolumePlugin();
+        if (v == nullptr) continue;
+        const float change = jlimit (-18.0f, 12.0f, (kick + target (m.papel, m.answer)) - m.lufs);
+        if (std::abs (change) < 0.5f) continue;
+        v->setVolumeDb (jlimit (-40.0f, 6.0f, v->getVolumeDb() + change));
+        ++moved;
+    }
+    edit->state.setProperty ("racoonNivelado", true, nullptr);
+    return moved;
+}
+
 StringArray Session::mixAndMaster (int passes, std::function<void (const String&)> progress)
 {
     StringArray report;

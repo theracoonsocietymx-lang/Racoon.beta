@@ -48,6 +48,22 @@ Efectos de Racoon (57 en el navegador, pestaña Efectos):
 - Vinilo, Reductor, Filtro automatico, Multibanda y Bus de bateria ya suenan al cargarlos.
 - El modo Paralelo del compresor mezcla una copia aplastada debajo del original, como en Nueva York.
 
+Novedades del 1 de diciembre (las maquetas vuelven a sonar en orden):
+- El bloque tiene un instrumento por funcion en cada frase de 4 compases. Frase 1: bombo, groove, bajo, pad y textura.
+  Frase 2: entran los acordes, la melodia y la percusion de Mole. Frase 3: los segundos canales de cada funcion toman
+  su turno (otro pad, otros acordes, la respuesta) y canta la voz. Frase 4: regresa la melodia con el coro. Los animales
+  nuevos se turnan con los de antes en vez de sonar todos encima. El bombo y el bajo tocan los 16 compases.
+- La respuesta (campanas, arpegios) solo toca en los huecos de la melodia y de la voz, nunca encima de su ataque.
+- Crear la rola tiene forma por genero. Club (house, techno, trance, dnb, breaks, afro house...): intro 16, build-up 16,
+  breakdown 16, drop 32, break 8, drop 2 32 y outro 16. Cancion (trap, reggaeton, dembow, hip hop, cumbia, pop, lo-fi...):
+  intro 8, estribillo 16, verso 16, estribillo, verso, estribillo y outro 8. Sin bloque seleccionado usa el bloque entero.
+- En la rola: a lo mas un bajo, un pad, unos acordes, una melodia y una respuesta a la vez; los otros canales de la misma
+  funcion se turnan por seccion. El bombo no se cae a media seccion. El unico silencio es una corchea antes de cada drop.
+  Los golpes sueltos solo cierran el compas anterior a una seccion mas grande; el platillo marca el uno de los drops y
+  estribillos, cada 16 compases. (La forma anterior sigue en el codigo como Forma::fiesta; Modo DJ no cambia.)
+- Niveles medidos: al crear el bloque y en cada ALEATORIA, Racoon toca cada canal solo, mide su volumen y mueve su fader
+  para que quede en su lugar junto al bombo (bajo justo abajo, melodia y voz al frente, pads atras, texturas al fondo).
+
 Novedades del 30 de noviembre (revision del codigo: nada cambia en lo que ves ni en lo que suena):
 - GitHub compila Racoon para Mac: el flujo "Racoon para Mac" arma el .dmg con los 16 plugins y las muestras adentro,
   para Apple Silicon e Intel. Queda en Artifacts y, al etiquetar una version, en Releases. Si el repositorio tiene los

@@ -1,6 +1,7 @@
 #include "Arranger.h"
 #include "PluginCatalog.h"
 #include "AudioTools.h"
+#include "../ui/Aleatorio.h"
 
 using namespace juce;
 
@@ -30,24 +31,47 @@ std::vector<int> fiestaLengths()
     return { 64, 88, 128, 168, 208 };
 }
 
-int minBars (Forma f)
+std::vector<int> rolaLengths (Familia f)
 {
+    if (f == Familia::cancion) return { 64, 96, 120 };
+    return { 96, 136, 152, 184 };
+}
+
+Familia familiaDe (const String& genreId, double bpm)
+{
+    const auto g = genreId.toLowerCase();
+    for (auto* c : { "trap", "drill", "phonk", "reggaeton", "dembow", "cumbia", "dancehall", "hiphop", "lofi", "rnb", "pop", "afrobeats" })
+        if (g == c) return Familia::cancion;
+    if (g.isNotEmpty()) return Familia::club;
+    return bpm > 0.0 && bpm < 100.0 ? Familia::cancion : Familia::club;
+}
+
+Familia familiaDe (Session& s)
+{
+    return familiaDe (s.getEdit().state.getProperty ("racoonGenre").toString(), s.getBpm());
+}
+
+int minBars (Forma f, Familia fam)
+{
+    if (f == Forma::rola) return rolaLengths (fam).front();
     if (f == Forma::fiesta) return fiestaLengths().front();
     int t = 0; for (auto& r : ranges) t += r.lo; return t;
 }
-int maxBars (Forma f)
+int maxBars (Forma f, Familia fam)
 {
+    if (f == Forma::rola) return rolaLengths (fam).back();
     if (f == Forma::fiesta) return fiestaLengths().back();
     int t = 0; for (auto& r : ranges) t += longCap (r.part); return t;
 }
 
-int barsForMinutes (double minutes, double bpm, Forma f)
+int barsForMinutes (double minutes, double bpm, Forma f, Familia fam)
 {
     const double bars = minutes * bpm / bpb;
-    if (f == Forma::fiesta)
+    if (f == Forma::fiesta || f == Forma::rola)
     {
-        int best = fiestaLengths().front();
-        for (int l : fiestaLengths()) if (std::abs (l - bars) < std::abs (best - bars)) best = l;
+        const auto lengths = f == Forma::rola ? rolaLengths (fam) : fiestaLengths();
+        int best = lengths.front();
+        for (int l : lengths) if (std::abs (l - bars) < std::abs (best - bars)) best = l;
         return best;
     }
     const int whole = (int) std::round (bars / phraseBars) * phraseBars;
@@ -106,10 +130,54 @@ std::vector<Section> planFiesta (int totalBars)
     add (Part::ending, 8);
     return out;
 }
+
+// Forma::rola. Club: intro 16, build-up 16, breakdown 16, drop 32, outro 16 (96); then a break of 8 and a second
+// drop of 32 (136); a breakdown of 24 and a break of 16 (152); drops of 48 (184).
+// Canción: intro 8, estribillo 16, verso 16, estribillo 16, outro 8 (64); one more verso and estribillo (96); a
+// puente of 8 and a last estribillo (120)
+std::vector<Section> planRola (int totalBars, Familia fam)
+{
+    const auto lengths = rolaLengths (fam);
+    int total = lengths.front();
+    for (int l : lengths) if (l <= totalBars) total = l;
+    std::vector<Section> out;
+    int bar = 0;
+    std::map<Part, int> seen;
+    auto add = [&] (Part p, int bars, const char* name)
+    {
+        const int n = ++seen[p];
+        out.push_back ({ p, String::fromUTF8 (name) + (n > 1 && p != Part::drop2 ? " " + String (n) : String()), bar, bars });
+        bar += bars;
+    };
+    if (fam == Familia::cancion)
+    {
+        add (Part::intro, 8, "Intro");
+        add (Part::chorus, 16, "Estribillo");
+        add (Part::verse, 16, "Verso");
+        add (Part::chorus, 16, "Estribillo");
+        if (total >= 96) { add (Part::verse, 16, "Verso"); add (Part::chorus, 16, "Estribillo"); }
+        if (total >= 120) { add (Part::bridge, 8, "Puente"); add (Part::chorus, 16, "Estribillo"); }
+        add (Part::outro, 8, "Outro");
+        return out;
+    }
+    const int drop = total >= 184 ? 48 : 32;
+    add (Part::intro, 16, "Intro");
+    add (Part::build, 16, "Build-up");
+    add (Part::breakdown, total >= 152 ? 24 : 16, "Breakdown");
+    add (Part::drop, drop, "Drop");
+    if (total >= 136)
+    {
+        add (Part::bridge, total >= 152 ? 16 : 8, "Break");
+        add (Part::drop2, drop, "Drop 2");
+    }
+    add (Part::outro, 16, "Outro");
+    return out;
+}
 }
 
-std::vector<Section> plan (int totalBars, Forma f)
+std::vector<Section> plan (int totalBars, Forma f, Familia fam)
 {
+    if (f == Forma::rola) return planRola (totalBars, fam);
     if (f == Forma::fiesta) return planFiesta (totalBars);
     totalBars = jlimit (minBars (Forma::dj), maxBars (Forma::dj), (totalBars / phraseBars) * phraseBars);
     std::map<Part, int> len;
@@ -338,6 +406,9 @@ TrackKindGuess guessFromName (te::AudioTrack& t)
     if (has ("Opossum") && nameHas (name, { "metal" })) return { Kind::single, Role::chords, true };
     if (has ("Opossum") && nameHas (name, { "campana", "bell" })) return { Kind::single, Role::lead, true };
     if (has ("Marmot") && nameHas (name, { "stab" })) return { Kind::single, Role::chords, true };
+    if (has ("Beaver") && nameHas (name, { "textura", "texture" })) return { Kind::single, Role::texture, true };
+    if (has ("Otter") && nameHas (name, { "cuerda", "string" })) return { Kind::single, Role::pad, true };
+    if (has ("Otter") && nameHas (name, { "arpegio", "arp" })) return { Kind::single, Role::lead, true };
     if (has ("Badger") || has ("Opossum")) return { Kind::single, Role::bass, true };
     if (has ("Dormouse") || has ("Beaver")) return { Kind::single, Role::pad, true };
     if (has ("Chipmunk") || has ("Ferret") || has ("Otter")) return { Kind::single, Role::chords, true };
@@ -783,7 +854,7 @@ StringArray describe (Session& s, const Array<te::AudioTrack*>& tracks, double a
     a = std::floor (a / bpb + 1.0e-6) * bpb;
     b = jmax (a + bpb, std::ceil (b / bpb - 1.0e-6) * bpb);
     std::vector<Plan> plans;
-    analyse (s, plans, tracks, a, b, jmax (1, (int) std::round ((b - a) / bpb)), f == Forma::dj);
+    analyse (s, plans, tracks, a, b, jmax (1, (int) std::round ((b - a) / bpb)), f != Forma::fiesta);
     for (auto& p : plans) out.add (describePlan (p));
     return out;
 }
@@ -809,7 +880,8 @@ static Result buildDj (Session& s, const Array<te::AudioTrack*>& selected, doubl
     }
     const int H = harmonicPeriod (plans, L);
     res.harmonicBars = H;
-    for (auto& p : plans) if (! p.isAudio) fillGaps (p, L, H);
+    // a layer the block plays in one of its four phrases (the block gives each channel its turn) plays the whole loop
+    for (auto& p : plans) if (! p.isAudio) fillGaps (p, L, H, 4);
     for (auto& p : plans) res.found.add (describePlan (p));
 
     // audio: a copy of the selection, taken before anything changes (the user's clipboard is put back after)
@@ -1461,8 +1533,585 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
     return res;
 }
 
+// ============================================================================== Forma::rola: one instrument per job
+namespace
+{
+bool isCore (Role r) { return r == Role::kick || r == Role::snare || r == Role::clap || r == Role::hats || r == Role::openHat || r == Role::ride || r == Role::rim; }
+bool isHand (Role r) { return r == Role::shaker || r == Role::conga || r == Role::toms || r == Role::bell || r == Role::perc; }
+
+// does this layer (a role, and its rank among the channels that have it) sound in bar "bar" of this section.
+// "k" is which time this kind of section comes (0 the first), "nOcc" how many there are
+bool suenaRola (Role r, int rank, int count, const std::map<Role, int>& counts, Familia fam, Part part, int k, int nOcc, int bar, int bars)
+{
+    const int n = jmax (1, bars / phraseBars), p = jlimit (0, n - 1, bar / phraseBars);
+    auto has = [&] (Role x) { auto it = counts.find (x); return it != counts.end() && it->second > 0; };
+    // the channel "want" of this job, or the main one when there is no such channel
+    auto turno = [&] (int want) { return rank == (want < count ? want : 0); };
+    // the answer: the second melodic channel (or the third, when there is one and "third" asks for it)
+    auto answer = [&] (bool third) { return rank >= 1 && rank == (third && count >= 3 ? 2 : 1); };
+    const bool lastPhrase = p == n - 1, odd = p % 2 == 1;
+
+    if (fam == Familia::cancion)
+    {
+        switch (part)
+        {
+            case Part::intro:      // the hook over the pad, the hats in its second half: the estribillo's world with less of it
+                if (r == Role::hats || r == Role::shaker) return bar >= bars / 2;
+                if (r == Role::pad) return turno (0);
+                if (r == Role::lead) return rank == 0;
+                if (r == Role::texture) return rank == 0;
+                return false;
+            case Part::chorus:
+                if (r == Role::ride) return false;
+                if (isCore (r) || r == Role::shaker || r == Role::perc) return true;
+                if (isHand (r)) return odd;
+                if (r == Role::bass) return rank == 0 || (rank == 1 && odd);
+                if (r == Role::pad) return turno (0);
+                if (r == Role::chords) return turno (0);
+                // the answer: a different one each estribillo when there are several
+                if (r == Role::lead) return rank == 0 || (odd && count >= 2 && rank == 1 + k % (count - 1));
+                if (r == Role::choir) return k == nOcc - 1 && odd;
+                if (r == Role::other) return true;
+                return false;
+            case Part::verse:      // room for a voice: no hook; the answer sings its second half, the voice the second verso
+                if (r == Role::ride) return false;
+                if (r == Role::openHat) return odd;
+                if (isCore (r) || r == Role::shaker) return true;
+                if (r == Role::perc) return odd;
+                if (isHand (r)) return false;
+                if (r == Role::bass) return rank == 0;
+                if (r == Role::pad) return turno (0);
+                if (r == Role::chords) return turno (k % 2 == 1 ? 1 : 0);
+                if (r == Role::voice) return k % 2 == 1;
+                if (r == Role::lead) return odd && answer (k % 2 == 1) && ! (k % 2 == 1 && has (Role::voice));
+                if (r == Role::other) return true;
+                return false;
+            case Part::bridge:     // a rest: the second pad, the voice (or the answer) and the hats coming back
+                if (r == Role::hats) return bar >= bars / 2;
+                if (r == Role::pad) return turno (1);
+                if (r == Role::voice) return true;
+                if (r == Role::lead) return ! has (Role::voice) && turno (1);
+                if (r == Role::texture) return rank == 0;
+                return false;
+            case Part::outro:      // the intro the other way: the hook and the hats leave halfway, the pad closes
+                if (r == Role::hats || r == Role::shaker) return bar < bars / 2;
+                if (r == Role::pad) return turno (0);
+                if (r == Role::lead) return rank == 0 && bar < bars / 2;
+                if (r == Role::texture) return rank == 0;
+                return false;
+            default: return false;
+        }
+    }
+
+    switch (part)
+    {
+        case Part::intro:          // DJ intro: kick and hats, then the claps, the percussion and the pad
+            if (r == Role::kick || r == Role::hats || r == Role::rim) return true;
+            if (r == Role::shaker) return p >= 1 || n == 1;
+            if (r == Role::openHat || r == Role::snare || r == Role::clap) return lastPhrase;
+            if (isHand (r)) return n >= 2 && lastPhrase;
+            if (r == Role::texture) return rank == 0;
+            if (r == Role::pad) return rank == 0 && lastPhrase;
+            return false;
+        case Part::build:          // the bass and the pad come in, the rhythmic harmony in its second half
+            if (r == Role::ride) return false;
+            if (isCore (r)) return true;
+            if (isHand (r)) return p >= 1 || n == 1;
+            if (r == Role::bass) return rank == 0;
+            if (r == Role::pad) return turno (0);
+            if (r == Role::chords || r == Role::other) return turno (0) && (p >= 1 || n == 1);
+            if (r == Role::texture) return rank == 0 && p == 0;
+            return false;
+        case Part::breakdown:      // no kick, no bass: the pad and the hook; the choir and the hats in the last phrase
+            if (r == Role::hats || r == Role::shaker) return n >= 2 && lastPhrase;
+            if (r == Role::pad) return turno (0);
+            if (r == Role::lead) return rank == 0;
+            if (r == Role::choir) return n >= 2 && lastPhrase;
+            if (r == Role::texture) return rank == 0 || p >= 1;
+            return false;
+        case Part::drop:
+            if (r == Role::ride) return p >= n / 2;
+            if (isCore (r) || r == Role::shaker || r == Role::perc) return true;
+            if (isHand (r)) return odd;
+            if (r == Role::bass) return rank == 0 || (rank == 1 && p >= n / 2);
+            if (r == Role::pad) return turno (0);
+            if (r == Role::chords || r == Role::other) return turno (p < n / 2 ? 0 : 1);
+            if (r == Role::lead) return rank == 0 || (odd && answer (p % 4 == 3));
+            return false;
+        case Part::bridge:         // the break: no drums, no bass; the second pad, the voice and the choir
+            if (r == Role::pad) return turno (1);
+            if (r == Role::voice) return true;
+            if (r == Role::lead) return ! has (Role::voice) && turno (1);
+            if (r == Role::choir) return lastPhrase;
+            if (r == Role::texture) return rank == 0;
+            return false;
+        case Part::drop2:          // the second drop: the voice opens it, the second harmony first, the choir in its middle
+            if (isCore (r) || isHand (r)) return true;
+            if (r == Role::bass) return rank == 0 || (rank == 1 && p >= n / 2);
+            if (r == Role::pad) return turno (0);
+            if (r == Role::chords || r == Role::other) return turno (p < n / 2 ? 1 : 0);
+            if (r == Role::voice) return p == 0;
+            if (r == Role::lead)
+            {
+                if (rank == 0) return ! (p == 0 && has (Role::voice));
+                return (p == 1 && answer (true)) || (p == n - 1 && n > 2 && answer (false));
+            }
+            if (r == Role::choir) return p == n / 2;
+            return false;
+        case Part::outro:          // the music leaves first, kick and hats stay for the next DJ
+            if (r == Role::kick || r == Role::hats || r == Role::rim || r == Role::shaker) return true;
+            if (r == Role::snare || r == Role::clap || r == Role::openHat) return p == 0;
+            if (isHand (r)) return p == 0;
+            if (r == Role::bass || r == Role::pad) return rank == 0 && p == 0;
+            if (r == Role::texture) return rank == 0;
+            return false;
+        default: return false;
+    }
+}
+
+bool biggerNext (Familia fam, Part now, Part next)
+{
+    if (next == Part::drop || next == Part::drop2) return true;
+    return fam == Familia::cancion && next == Part::chorus && (now == Part::intro || now == Part::bridge || now == Part::verse);
+}
+
+// the main melody's attacks (rank 0 of the lead, and the voice): an answer does not start with one of them. Under
+// a long note of the melody it can move (hack 14: answers in the silences and the long notes)
+void answersInGaps (std::vector<Plan>& plans, const std::vector<int>& rankOf)
+{
+    std::vector<std::pair<double, double>> busy;
+    for (size_t i = 0; i < plans.size(); ++i)
+    {
+        auto& p = plans[i];
+        if (p.isAudio || p.kind != Kind::single) continue;
+        if ((p.role == Role::lead && rankOf[i] == 0) || p.role == Role::voice)
+            for (auto& n : p.out) busy.push_back ({ n.beat - 0.125, n.beat + jmin (0.5, jmax (0.25, n.len)) });
+    }
+    if (busy.empty()) return;
+    std::sort (busy.begin(), busy.end());
+    for (size_t i = 0; i < plans.size(); ++i)
+    {
+        auto& p = plans[i];
+        if (p.isAudio || p.kind != Kind::single || p.role != Role::lead || rankOf[i] == 0) continue;
+        std::vector<N> kept;
+        for (auto& n : p.out)
+        {
+            auto it = std::upper_bound (busy.begin(), busy.end(), std::make_pair (n.beat, 1.0e12));
+            bool clash = false;
+            for (auto j = it; j != busy.begin() && ! clash; )
+            {
+                --j;
+                if (j->first < n.beat - 64.0) break;
+                if (n.beat >= j->first - 1.0e-6 && n.beat < j->second - 1.0e-6) clash = true;
+            }
+            if (! clash) kept.push_back (n);
+        }
+        p.out.swap (kept);
+    }
+}
+}
+
+std::vector<Puesto> puestos (Session& s, const Array<te::AudioTrack*>& tracks, double a, double b)
+{
+    std::vector<Plan> plans;
+    a = std::floor (a / bpb + 1.0e-6) * bpb;
+    b = jmax (a + bpb, std::ceil (b / bpb - 1.0e-6) * bpb);
+    analyse (s, plans, tracks, a, b, jmax (1, (int) std::round ((b - a) / bpb)), false);
+    std::vector<Puesto> out;
+    std::map<Role, int> counts;
+    for (auto& p : plans)
+    {
+        Puesto x;
+        x.track = p.track;
+        x.drums = ! p.isAudio && p.kind == Kind::drums;
+        x.role = p.role;
+        if (! x.drums) x.rank = counts[p.role]++;
+        out.push_back (x);
+    }
+    return out;
+}
+
+static Result buildRola (Session& s, const Array<te::AudioTrack*>& selected, double startBeat, double endBeat, const Options& o)
+{
+    Result res;
+    auto& edit = s.getEdit();
+    auto& ts = edit.tempoSequence;
+    startBeat = std::floor (startBeat / bpb + 1.0e-6) * bpb;
+    endBeat = jmax (startBeat + bpb, std::ceil (endBeat / bpb - 1.0e-6) * bpb);
+    const int L = jmax (1, (int) std::round ((endBeat - startBeat) / bpb));
+    res.loopBars = L;
+    res.startBeat = startBeat;
+    const auto fam = edit.state.getProperty ("racoonGenre").toString().isNotEmpty() ? familiaDe (s) : o.familia;
+
+    std::vector<Plan> plans;
+    analyse (s, plans, selected, startBeat, endBeat, L, true);     // loose hits apart: they only close sections
+    if (plans.empty())
+    {
+        res.message = String::fromUTF8 ("La selección no tiene notas ni audio. Selecciona unos compases con clips (arrastra sobre la maqueta) y vuelve a intentar.");
+        return res;
+    }
+    const int H = harmonicPeriod (plans, L);
+    res.harmonicBars = H;
+    // every layer that plays a quarter of the loop plays all of it: the song, not the loop, decides where it rests
+    for (auto& p : plans) if (! p.isAudio) fillGaps (p, L, H, 4);
+    for (auto& p : plans) res.found.add (describePlan (p));
+
+    const auto userClipboard = s.getClipboard();
+    for (auto& p : plans)
+        if (p.isAudio)
+        {
+            s.copyRange ({ p.track }, startBeat, endBeat);
+            p.audio = s.getClipboard();
+        }
+    s.setClipboard (userClipboard);
+
+    // each channel's rank in its job, in the song's channel order
+    std::map<Role, int> counts;
+    std::vector<int> rankOf (plans.size(), 0);
+    for (size_t i = 0; i < plans.size(); ++i)
+        if (plans[i].isAudio || plans[i].kind == Kind::single) rankOf[i] = counts[plans[i].role]++;
+
+    const auto sections = plan (o.totalBars, Forma::rola, fam);
+    res.sections = sections;
+    const int total = sections.back().startBar + sections.back().bars;
+    const double songEnd = startBeat + total * bpb;
+    auto* um = &edit.getUndoManager();
+    um->beginNewTransaction();
+
+    std::vector<int> occ (sections.size(), 0);
+    std::map<Part, int> nOcc;
+    {
+        std::map<Part, int> seen;
+        for (size_t si = 0; si < sections.size(); ++si) { occ[si] = seen[sections[si].part]++; ++nOcc[sections[si].part]; }
+    }
+    auto sounds = [&] (int planIndex, Role r, size_t si, int b)
+    {
+        const auto& sec = sections[si];
+        const auto& p = plans[(size_t) planIndex];
+        const bool single = p.isAudio || p.kind == Kind::single;
+        const int rank = single ? rankOf[(size_t) planIndex] : 0;
+        const int count = single ? counts[r] : 1;
+        return suenaRola (r, rank, count, counts, fam, sec.part, occ[si], nOcc[sec.part], b, sec.bars);
+    };
+    auto isBig = [] (Part x) { return x == Part::drop || x == Part::drop2 || x == Part::chorus; };
+
+    for (int pi = 0; pi < (int) plans.size(); ++pi)
+    {
+        auto& p = plans[(size_t) pi];
+        p.on.assign ((size_t) total, false);
+        if (p.isAudio) continue;
+        for (size_t si = 0; si < sections.size(); ++si)
+        {
+            const auto& sec = sections[si];
+            const bool hasNext = si + 1 < sections.size();
+            const bool intoBig = hasNext && biggerNext (fam, sec.part, sections[si + 1].part);
+            // an eighth of silence on every channel only before a drop (and, in a canción, before the estribillo
+            // that comes after the intro, a verso or the puente): the first kick lands as an event
+            const bool silenceBefore = intoBig && (sec.part == Part::breakdown || sec.part == Part::bridge || sec.part == Part::intro
+                                                    || (fam == Familia::cancion && sec.part == Part::verse && occ[si] == 0));
+            for (int b = 0; b < sec.bars; ++b)
+            {
+                const int song = sec.startBar + b, i = song % L;
+                const double bar0 = song * bpb;
+                const double cut = silenceBefore && b == sec.bars - 1 ? bpb - 0.5 : 1.0e9;
+                for (auto& [role, bars] : p.loop)
+                {
+                    if (role == Role::incidental)
+                    {
+                        // a loose hit closes only the bar before a bigger section, where the kit is playing
+                        if (! (intoBig && b == sec.bars - 1 && sounds (pi, Role::hats, si, b)) || p.incidentals.empty()) continue;
+                        for (auto& n : p.incidentals.front())
+                            if (n.beat < cut - 1.0e-6) p.out.push_back ({ bar0 + n.beat, jmin (n.len, cut - n.beat), n.pitch, n.vel });
+                        p.on[(size_t) song] = true;
+                        continue;
+                    }
+                    if (role == Role::crash)
+                    {
+                        const bool arrives = isBig (sec.part) && b % 16 == 0;
+                        const N* hit = nullptr;
+                        for (auto& lb : bars) for (auto& n : lb) if (hit == nullptr) hit = &n;
+                        if (arrives && hit != nullptr) { p.out.push_back ({ bar0, hit->len, hit->pitch, hit->vel }); p.on[(size_t) song] = true; }
+                        continue;
+                    }
+                    if (! sounds (pi, role, si, b)) continue;
+                    int src = p.source.count (role) && p.source[role][(size_t) i] >= 0 ? p.source[role][(size_t) i] : i;
+                    const bool fillRole = role == Role::snare || role == Role::clap || role == Role::toms;
+                    const bool isFill = fillRole && std::find (p.fillBars.begin(), p.fillBars.end(), i) != p.fillBars.end();
+                    // the loop's own fill closes each 8 bars of a drop or an estribillo, and the bar before one
+                    const bool closes = (isBig (sec.part) && b % phraseBars == phraseBars - 1) || (intoBig && b == sec.bars - 1);
+                    if (fillRole && ! p.fillBars.empty() && closes) src = p.fillBars.front();
+                    else if (isFill)
+                    {
+                        src = -1;
+                        for (int j = 0; j < L && src < 0; ++j)
+                            if (std::find (p.fillBars.begin(), p.fillBars.end(), j) == p.fillBars.end() && j % jmin (L, 4) == i % jmin (L, 4) && ! bars[(size_t) j].empty())
+                                src = j;
+                        for (int j = 0; j < L && src < 0; ++j)
+                            if (std::find (p.fillBars.begin(), p.fillBars.end(), j) == p.fillBars.end() && ! bars[(size_t) j].empty()) src = j;
+                        if (src < 0) continue;
+                    }
+                    // a note does not ring into a bar where its layer rests
+                    const bool nextOn = b + 1 < sec.bars ? sounds (pi, role, si, b + 1)
+                                                         : (hasNext && sounds (pi, role, si + 1, 0));
+                    for (auto& n : bars[(size_t) src])
+                    {
+                        if (n.beat >= cut - 1.0e-6) continue;
+                        double len = jmin (n.len, cut - n.beat);
+                        if (! nextOn && ! isDrum (role)) len = jmin (len, bpb - n.beat);
+                        p.out.push_back ({ bar0 + n.beat, len, n.pitch, n.vel });
+                    }
+                    p.on[(size_t) song] = true;
+                }
+            }
+        }
+    }
+    answersInGaps (plans, rankOf);
+
+    // out with what was there (and what an older run of the song maker added), in with the song
+    Array<te::AudioTrack*> touched;
+    for (auto& p : plans) touched.add (p.track);
+    s.deleteRange (touched, startBeat, songEnd);
+    for (auto* t : te::getAudioTracks (edit))
+        if ((bool) t->state.getProperty (fxTrackProp)) s.deleteRange ({ t }, startBeat, songEnd);
+    for (auto* p : edit.getMasterPluginList())
+        if ((bool) p->state.getProperty (sweepProp)) { p->deleteFromParent(); break; }
+
+    for (auto& p : plans)
+    {
+        if (p.isAudio) continue;
+        std::sort (p.out.begin(), p.out.end(), [] (const N& a, const N& b) { return a.beat < b.beat; });
+        for (auto& sec : sections)
+        {
+            int b = 0;
+            while (b < sec.bars)
+            {
+                if (! p.on[(size_t) (sec.startBar + b)]) { ++b; continue; }
+                int e = b;
+                while (e < sec.bars && p.on[(size_t) (sec.startBar + e)]) ++e;
+                const double c0 = (sec.startBar + b) * bpb, c1 = (sec.startBar + e) * bpb;
+                bool any = false;
+                for (auto& n : p.out) if (n.beat >= c0 - 1.0e-6 && n.beat < c1 - 1.0e-6) { any = true; break; }
+                if (any)
+                    if (auto* clip = s.createMidiClip (*p.track, { te::BeatPosition::fromBeats (startBeat + c0), te::BeatPosition::fromBeats (startBeat + c1) }, sec.name))
+                    {
+                        auto& seq = clip->getSequence();
+                        for (auto& n : p.out)
+                        {
+                            if (n.beat < c0 - 1.0e-6 || n.beat >= c1 - 1.0e-6) continue;
+                            const double len = jmax (0.05, jmin (n.len, c1 - n.beat));
+                            seq.addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - c0), te::BeatDuration::fromBeats (len), n.vel, 0, um);
+                        }
+                    }
+                b = e;
+            }
+        }
+    }
+
+    // audio channels: the selection's audio, again and again where its layer sounds, cut at the edges
+    for (int pi = 0; pi < (int) plans.size(); ++pi)
+    {
+        auto& p = plans[(size_t) pi];
+        if (! p.isAudio) continue;
+        std::vector<bool> on ((size_t) total, false);
+        for (size_t si = 0; si < sections.size(); ++si)
+            for (int b = 0; b < sections[si].bars; ++b) on[(size_t) (sections[si].startBar + b)] = sounds (pi, p.role, si, b);
+        int b = 0;
+        while (b < total)
+        {
+            if (! on[(size_t) b]) { ++b; continue; }
+            int e = b;
+            while (e < total && on[(size_t) e]) ++e;
+            const double r0 = b * bpb, r1 = e * bpb;
+            for (int k = b / L; k * L < e; ++k)
+            {
+                const double w0 = k * L * bpb;
+                for (auto& piece : p.audio.pieces)
+                {
+                    auto n = piece.state.createCopy();
+                    te::EditItemID::remapIDs (n, nullptr, edit);
+                    const auto id = te::EditItemID::fromID (n);
+                    p.track->state.appendChild (n, um);
+                    auto c = p.track->findClipForID (id);
+                    if (c == nullptr) continue;
+                    const double a = w0 + piece.startBeat;
+                    c->setStart (ts.toTime (te::BeatPosition::fromBeats (startBeat + a)), false, true);
+                    const double ce = ts.toBeats (c->getPosition().getEnd()).inBeats() - startBeat;
+                    if (ce <= r0 + 1.0e-6 || a >= r1 - 1.0e-6) { c->removeFromParent(); continue; }
+                    if (a < r0) c->setStart (ts.toTime (te::BeatPosition::fromBeats (startBeat + r0)), true, false);
+                    if (ce > r1) c->setEnd (ts.toTime (te::BeatPosition::fromBeats (startBeat + r1)), true);
+                    c->setName (p.track->getName());
+                }
+            }
+            b = e;
+        }
+    }
+
+    // a marker on the ruler at the start of every section
+    {
+        auto& mm = edit.getMarkerManager();
+        const auto m0 = ts.toTime (te::BeatPosition::fromBeats (startBeat)), m1 = ts.toTime (te::BeatPosition::fromBeats (songEnd));
+        for (auto& mk : mm.getMarkers())
+            if (mk->getPosition().getStart() >= m0 - te::TimeDuration::fromSeconds (0.001) && mk->getPosition().getStart() < m1)
+                mk->removeFromParent();
+        int number = mm.getMarkers().size();
+        for (auto& sec : sections)
+        {
+            const auto t0 = ts.toTime (te::BeatPosition::fromBeats (startBeat + sec.startBar * bpb));
+            const auto t1 = ts.toTime (te::BeatPosition::fromBeats (startBeat + (sec.startBar + sec.bars) * bpb));
+            if (auto mk = mm.createMarker (++number, t0, t1 - t0, nullptr))
+                mk->setName (sec.name);
+        }
+    }
+
+    s.setLooping (false);
+    s.getTransport().setPosition (ts.toTime (te::BeatPosition::fromBeats (startBeat)));
+    res.ok = true;
+    res.message = String::fromUTF8 ("Rola de ") + String (total) + String::fromUTF8 (" compases (") + clock (minutesForBars (total, s.getBpm()) * 60.0)
+                + String::fromUTF8 (fam == Familia::cancion ? "), forma de canción" : "), forma de club")
+                + String::fromUTF8 (": un instrumento por función en cada compás.");
+    return res;
+}
+
+// ================================================================================ the block, one job per phrase
+void acomodarBloque (Session& s, int bars)
+{
+    const double end = bars * bpb;
+    Array<te::AudioTrack*> tracks;
+    for (auto* t : te::getAudioTracks (s.getEdit())) if (kindOf (*t) != TrackKind::returnBus) tracks.add (t);
+    const auto jobs = puestos (s, tracks, 0.0, end);
+    std::map<Role, int> counts;
+    for (auto& j : jobs) if (! j.drums) ++counts[j.role];
+    auto has = [&] (Role r) { return counts[r] > 0; };
+    auto* um = &s.getEdit().getUndoManager();
+
+    // the phrases (of 4 bars) where each layer plays; an empty list leaves the channel as it is
+    auto phrasesOf = [&] (const Puesto& j) -> std::vector<int>
+    {
+        const int c = counts[j.role], r = j.rank;
+        auto turn = [&] (int want) { return r == (want < c ? want : 0); };
+        switch (j.role)
+        {
+            case Role::bass:    return r == 0 ? std::vector<int> { 0, 1, 2, 3 } : std::vector<int> { 3 };
+            case Role::pad:
+            {
+                std::vector<int> v;
+                if (r == 0) { v = { 0, 1 }; if (c < 2) v.push_back (2); if (! has (Role::choir)) v.push_back (3); }
+                else if (r == 1) v = { 2 };
+                return v.empty() ? std::vector<int> { -1 } : v;
+            }
+            case Role::choir:   return { 3 };
+            case Role::chords:
+            {
+                std::vector<int> v;
+                for (int ph = 1; ph < 4; ++ph) if (turn (ph == 1 ? 0 : (ph == 2 ? 1 : 2))) v.push_back (ph);
+                return v.empty() ? std::vector<int> { -1 } : v;
+            }
+            case Role::lead:
+            {
+                std::vector<int> v;
+                if (r == 0) v = { 1, 3 };
+                if (r == 1) { v = { 2 }; if (c < 3) v.push_back (3); }
+                if (r == 2) v = { 3 };
+                return v.empty() ? std::vector<int> { -1 } : v;
+            }
+            case Role::voice:   return { 2 };
+            case Role::texture: return r == 0 ? (c < 2 ? std::vector<int> { 0, 1, 2, 3 } : std::vector<int> { 0, 1 }) : (r == 1 ? std::vector<int> { 2, 3 } : std::vector<int> { -1 });
+            default:            return {};
+        }
+    };
+
+    struct Rewritten { te::AudioTrack* track; std::vector<N> notes; String name; };
+    std::vector<Rewritten> todo;
+    std::vector<std::pair<double, double>> busy;     // the lead's and the voice's notes, for the answers
+    std::vector<size_t> answers;
+    for (auto& j : jobs)
+    {
+        auto notes = notesIn (*j.track, 0.0, end);
+        if (notes.empty()) continue;
+        String name;
+        for (auto* c : j.track->getClips()) if (dynamic_cast<te::MidiClip*> (c) != nullptr) { name = c->getName(); break; }
+        std::vector<std::vector<N>> perBar ((size_t) bars);
+        for (auto& n : notes) perBar[(size_t) jlimit (0, bars - 1, (int) std::floor (n.beat / bpb + 1.0e-9))].push_back ({ n.beat - std::floor (n.beat / bpb + 1.0e-9) * bpb, n.len, n.pitch, n.vel });
+        std::vector<std::vector<N>> outBars ((size_t) bars);
+        auto copyBar = [&] (int to, int from) { outBars[(size_t) to] = perBar[(size_t) from]; };
+        auto phraseEmpty = [&] (int ph) { for (int b = ph * 4; b < ph * 4 + 4; ++b) if (! perBar[(size_t) b].empty()) return false; return true; };
+        auto donorFor = [&] (int b)
+        {
+            for (int ph = 3; ph >= 0; --ph) if (! perBar[(size_t) (ph * 4 + b % 4)].empty()) return ph * 4 + b % 4;
+            return -1;
+        };
+        if (j.drums)
+        {
+            // a kit: the kick track never falls; Mole (the percussion) comes in with the lead
+            const bool kickTrack = j.track->getName().containsIgnoreCase ("kick");
+            const bool percKit = j.role == Role::perc && ! kickTrack && ! j.track->getName().containsIgnoreCase ("groove");
+            for (int b = 0; b < bars; ++b)
+            {
+                if (percKit && b < 4) continue;
+                if (perBar[(size_t) b].empty() && kickTrack) { if (auto d = donorFor (b); d >= 0) copyBar (b, d); }
+                else copyBar (b, b);
+            }
+        }
+        else if (j.role == Role::bass && j.rank == 0)
+        {
+            for (int b = 0; b < bars; ++b)
+                if (perBar[(size_t) b].empty()) { if (auto d = donorFor (b); d >= 0) copyBar (b, d); }
+                else copyBar (b, b);
+        }
+        else
+        {
+            const auto phs = phrasesOf (j);
+            if (phs.empty()) { for (int b = 0; b < bars; ++b) copyBar (b, b); }
+            else
+                for (int ph : phs)
+                {
+                    if (ph < 0 || ph * 4 >= bars) continue;
+                    // a phrase it never played takes the bars of the phrase it plays most like (the same place in it)
+                    int from = ph;
+                    if (phraseEmpty (ph)) for (int q = 3; q >= 0; --q) if (! phraseEmpty (q)) { from = q; break; }
+                    for (int b = 0; b < 4; ++b) copyBar (ph * 4 + b, from * 4 + b);
+                }
+        }
+        std::vector<N> out;
+        for (int b = 0; b < bars; ++b)
+        {
+            const bool nextOn = b + 1 < bars && ! outBars[(size_t) b + 1].empty();
+            for (auto& n : outBars[(size_t) b])
+                out.push_back ({ b * bpb + n.beat, nextOn || j.drums ? n.len : jmin (n.len, bpb - n.beat), n.pitch, n.vel });
+        }
+        if (! j.drums && ((j.role == Role::lead && j.rank == 0) || j.role == Role::voice))
+            for (auto& n : out) busy.push_back ({ n.beat - 0.125, n.beat + jmin (0.5, jmax (0.25, n.len)) });
+        if (! j.drums && j.role == Role::lead && j.rank >= 1) answers.push_back (todo.size());
+        todo.push_back ({ j.track, std::move (out), name });
+    }
+    for (auto a : answers)
+    {
+        std::vector<N> kept;
+        for (auto& n : todo[a].notes)
+        {
+            bool clash = false;
+            for (auto& [b0, b1] : busy) if (n.beat >= b0 - 1.0e-6 && n.beat < b1 - 1.0e-6) { clash = true; break; }
+            if (! clash) kept.push_back (n);
+        }
+        todo[a].notes.swap (kept);
+    }
+    for (auto& w : todo)
+    {
+        s.deleteRange ({ w.track }, 0.0, end);
+        if (w.notes.empty()) continue;
+        if (auto* clip = s.createMidiClip (*w.track, { te::BeatPosition::fromBeats (0.0), te::BeatPosition::fromBeats (end) }, w.name))
+        {
+            auto& seq = clip->getSequence();
+            for (auto& n : w.notes)
+                seq.addNote (jlimit (0, 127, n.pitch), te::BeatPosition::fromBeats (n.beat), te::BeatDuration::fromBeats (jmax (0.03, jmin (n.len, end - n.beat))), jlimit (1, 127, n.vel), 0, um);
+        }
+    }
+}
+
 Result build (Session& s, const Array<te::AudioTrack*>& selected, double startBeat, double endBeat, const Options& o)
 {
-    return o.forma == Forma::dj ? buildDj (s, selected, startBeat, endBeat, o) : buildFiesta (s, selected, startBeat, endBeat, o);
+    if (o.forma == Forma::dj) return buildDj (s, selected, startBeat, endBeat, o);
+    if (o.forma == Forma::fiesta) return buildFiesta (s, selected, startBeat, endBeat, o);
+    return buildRola (s, selected, startBeat, endBeat, o);
 }
 }

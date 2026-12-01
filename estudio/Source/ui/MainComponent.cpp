@@ -1356,8 +1356,9 @@ void MainComponent::makeSong()
                 b = jmax (b, vs.timeToBeat (c->getPosition().getEnd()));
             }
     }
-    // nothing chosen (the pencil button on a fresh block): the four bars where the most channels play together,
-    // the last ones on a tie (in a block, its last phrase, where everything sounds)
+    // nothing chosen (the pencil button on a fresh block): the 16 bars where the most channels play, the first ones
+    // on a tie. In a new block that is the whole block: every channel brings all its material, and the song decides
+    // where each one plays
     if (tracks.isEmpty() || b <= a)
     {
         tracks.clear();
@@ -1365,8 +1366,9 @@ void MainComponent::makeSong()
         double songEnd = 0.0;
         for (auto* t : te::getAudioTracks (session.getEdit()))
             for (auto* c : t->getClips()) songEnd = jmax (songEnd, vs.timeToBeat (c->getPosition().getEnd()));
+        const double win = jmin (16 * bpb, jmax (4 * bpb, std::ceil (songEnd / bpb - 1.0e-6) * bpb));
         int bestCount = 0;
-        for (double w = 0.0; w + 4 * bpb <= songEnd + 1.0e-6; w += 4 * bpb)
+        for (double w = 0.0; w + win <= songEnd + 1.0e-6; w += 4 * bpb)
         {
             int count = 0;
             for (auto* t : te::getAudioTracks (session.getEdit()))
@@ -1379,13 +1381,13 @@ void MainComponent::makeSong()
                         for (auto* n : mc->getSequence().getNotes())
                         {
                             const double at = off + n->getStartBeat().inBeats();
-                            if (at >= w - 1.0e-6 && at < w + 4 * bpb) { plays = true; break; }
+                            if (at >= w - 1.0e-6 && at < w + win) { plays = true; break; }
                         }
                     }
-                    else if (vs.timeToBeat (c->getPosition().getStart()) < w + 4 * bpb && vs.timeToBeat (c->getPosition().getEnd()) > w) plays = true;
+                    else if (vs.timeToBeat (c->getPosition().getStart()) < w + win && vs.timeToBeat (c->getPosition().getEnd()) > w) plays = true;
                 count += plays ? 1 : 0;
             }
-            if (count >= bestCount && count > 0) { bestCount = count; a = w; b = w + 4 * bpb; }
+            if (count > bestCount) { bestCount = count; a = w; b = w + win; }
         }
         if (bestCount > 0)
             for (auto* t : te::getAudioTracks (session.getEdit()))
@@ -1488,6 +1490,8 @@ void MainComponent::randomAll()
     sv.newKit = true;
     sv.keepDrumNotes = heldDrumNotes;
     const auto sounds = session.varySoundsUndoable ((juce::uint32) seed, keep, sv);
+    // new presets come out at new levels: the faders measured again (the same Cmd+Z brings them back)
+    if (! sounds.isEmpty() && session.getEdit().state.getProperty ("racoonNivelado", false)) session.nivelar();
 
     vs.showHint (String::fromUTF8 ("ALEATORIA en ") + String (varied) + (varied == 1 ? String (" clip") : String (" clips"))
                  + (sounds.isEmpty() ? String() : String::fromUTF8 (" y ") + String (sounds.size()) + String::fromUTF8 (sounds.size() == 1 ? " sonido nuevo" : " sonidos nuevos"))
