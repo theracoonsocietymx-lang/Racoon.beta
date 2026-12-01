@@ -49,6 +49,10 @@ public:
     // ---------------------------------------------------------------- project
     // withTemplate: the example block in that genre (Afro House when none); housito: the old 8-bar demo
     void newProject (bool withTemplate, bool housito = false, const Genre* genre = nullptr);
+    // true while a project is being made or opened. Making a block renders (the levels), and a render keeps the
+    // window answering: a second click on a genre in that moment would replace the project being made and close
+    // Racoon. The entry points that replace the project do nothing while this is true.
+    bool isBusy() const noexcept { return busy > 0; }
     bool openProject (const juce::File&);
     bool save();                                // false when untitled (caller asks for a name)
     bool saveAs (const juce::File&);
@@ -321,6 +325,7 @@ private:
     juce::File autosaveFileFor (const juce::File&) const;
     juce::Result renderTracks (const juce::BigInteger& tracks, const juce::File&, const ExportOptions&, te::TimeRange);
     te::TimeRange exportRange (const ExportOptions&) const;
+    int busy = 0;                  // see isBusy()
 };
 
 // helpers shared by the interface and the tests

@@ -196,6 +196,7 @@ public:
     DjPanel* getDjPanel() const { return djPanel.get(); }              // saves it for Racoon and the plugins and repaints everything
 private:
     std::unique_ptr<GenrePicker> genrePicker;
+    bool blockPending = false;                   // a genre was picked and its block is on its way
     std::unique_ptr<LanguagePicker> languagePicker;
     std::unique_ptr<HarmonizePanel> harmonizePanel;
     std::unique_ptr<TarareoPanel> tarareoPanel;

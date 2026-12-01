@@ -28,6 +28,8 @@ int compasesDe (double lastBeat)
 Session::ResultadoTarareo Session::buildFromHum (const Genre& base, const AudioBuffer<float>* melodiaAudio,
                                                 const AudioBuffer<float>* beatboxAudio, double sampleRate)
 {
+    if (busy > 0) return {};
+    const ScopedValueSetter<int> making (busy, busy + 1);
     ResultadoTarareo r;
     Genre g = base;
     std::vector<tarareo::Nota> mel;

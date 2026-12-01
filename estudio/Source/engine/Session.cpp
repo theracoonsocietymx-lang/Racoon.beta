@@ -187,6 +187,8 @@ void Session::prepareNewEdit()
 
 void Session::newProject (bool withTemplate, bool housito, const Genre* genre)
 {
+    if (busy > 0) return;                       // a click while a block is being made: the first one finishes
+    const ScopedValueSetter<int> making (busy, busy + 1);
     crashlog::note (String ("Proyecto nuevo") + (genre != nullptr ? String (" (") + genre->id + ")" : String()));
     auto dir = appDataFolder().getChildFile ("Sin guardar");
     dir.createDirectory();
@@ -215,6 +217,8 @@ void Session::newProject (bool withTemplate, bool housito, const Genre* genre)
 
 bool Session::openProject (const File& file)
 {
+    if (busy > 0) return false;
+    const ScopedValueSetter<int> opening (busy, busy + 1);
     crashlog::note ("Abrir " + file.getFullPathName());
     if (! file.existsAsFile())
         return false;

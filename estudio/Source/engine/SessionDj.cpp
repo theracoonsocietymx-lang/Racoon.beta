@@ -9,6 +9,8 @@ using namespace sesion_partes;
 
 Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
 {
+    if (busy > 0) return {};
+    const ScopedValueSetter<int> making (busy, busy + 1);
     ResultadoDJ r;
     if (! a.ok || a.bpm <= 0.0) { r.texto = a.error; return r; }
     const Genre& base = dj::generoPara (a);

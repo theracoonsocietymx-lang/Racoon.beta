@@ -1133,13 +1133,17 @@ void MainComponent::showGenrePicker (bool atStart)
     genrePicker->onPick = [this, closePicker] (const String& id)
     {
         auto* g = findGenre (id);
-        if (g == nullptr) return;
+        // one block at a time: a second click while the first is being made (it takes some seconds, the levels are
+        // measured) is ignored
+        if (g == nullptr || blockPending || session.isBusy()) return;
+        blockPending = true;
         genrePicker->setBusy (String::fromUTF8 (g->name));
         // building loads every plugin: the message shows first, the block is made right after
         Timer::callAfterDelay (60, [sp = SafePointer<MainComponent> (this), g, closePicker]
         {
             if (sp == nullptr) return;
             sp->session.newProject (true, false, g);
+            sp->blockPending = false;
             for (auto* t : te::getAudioTracks (sp->session.getEdit()))       // the drums' notes open below, as always
                 for (auto* c : t->getClips())
                     if (auto* mc = dynamic_cast<te::MidiClip*> (c)) { sp->pianoRoll.setClip (mc); sp->showBottom (Bottom::editor); goto opened; }
