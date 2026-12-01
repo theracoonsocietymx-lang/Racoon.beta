@@ -389,6 +389,36 @@ int main (int argc, char** argv)
             o.loopOnly = false;
             o.destination = dir.getChildFile (id + "-rola.wav");
             std::cout << "  rola: " << (s.exportMix (o).wasOk() ? "ok" : "fallo") << std::endl;
+            // what it sounds like, in numbers: the loudness of each section and the quietest bar of each one (a hole
+            // shows as a bar far under its section)
+            AudioBuffer<float> buf;
+            double sr = 44100.0;
+            if (racoon::audio::readFile (engine, o.destination, buf, sr))
+            {
+                const auto whole = racoon::audio::measureLoudness (buf, sr);
+                std::cout << "  rola entera: " << whole.summary() << std::endl;
+                const double secPerBar = 4.0 * 60.0 / s.getBpm();
+                for (auto& sec : r.sections)
+                {
+                    const int a = (int) (sec.startBar * secPerBar * sr), b = jmin (buf.getNumSamples(), (int) ((sec.startBar + sec.bars) * secPerBar * sr));
+                    if (b <= a) continue;
+                    AudioBuffer<float> part (buf.getNumChannels(), b - a);
+                    for (int c = 0; c < buf.getNumChannels(); ++c) part.copyFrom (c, 0, buf, c, a, b - a);
+                    float quiet = 0.0f;
+                    int quietBar = 0;
+                    for (int k = 0; k < sec.bars; ++k)
+                    {
+                        const int x = (int) (k * secPerBar * sr), y = jmin (part.getNumSamples(), (int) ((k + 1) * secPerBar * sr));
+                        if (y <= x) continue;
+                        float rms = 0.0f;
+                        for (int c = 0; c < part.getNumChannels(); ++c) rms = jmax (rms, part.getRMSLevel (c, x, y - x));
+                        const float db = Decibels::gainToDecibels (rms, -100.0f);
+                        if (k == 0 || db < quiet) { quiet = db; quietBar = k + 1; }
+                    }
+                    std::cout << "    " << sec.name.paddedRight (' ', 12) << String (racoon::audio::measureLoudness (part, sr).integratedLufs, 1)
+                              << " LUFS, compás más bajo " << quietBar << ": " << String (quiet, 1) << " dB RMS" << std::endl;
+                }
+            }
         }
         return 0;
     }

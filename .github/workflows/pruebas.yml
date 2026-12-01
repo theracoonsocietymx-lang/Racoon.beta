@@ -118,3 +118,15 @@ jobs:
         run: |
           mkdir -p salida && cd salida
           xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../estudio/build/RacoonTest_artefacts/Release/RacoonTest'
+
+      # cómo suenan las rolas, en números: el volumen de cada sección y su compás más bajo (un hueco se ve ahí),
+      # para ocho géneros
+      - name: Rolas de ejemplo (medidas)
+        env:
+          RACOON_PLUGIN_PATH: ${{ github.workspace }}/plugins-linux
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+          RACOON_DEMOS: house,techno,melodictechno,dnb,afrohouse,trap,reggaeton,hiphop
+          RACOON_DEMOS_DIR: ${{ github.workspace }}/demos-wav
+        run: |
+          mkdir -p salida-demos && cd salida-demos
+          xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../estudio/build/RacoonTest_artefacts/Release/RacoonTest'
