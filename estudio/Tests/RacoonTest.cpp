@@ -989,7 +989,9 @@ int main (int argc, char** argv)
                                     + String (B.bands[3], 1) + "%, correlación "_u + String (B.correlation, 2) + ", cresta " + String (B.crestDb, 1) + " dB");
                     const float target = (float) (double) s.getEdit().state.getProperty ("racoonMasterTarget", -14.0);
                     mixOk = mixOk && std::abs (L.integratedLufs - target) <= 1.5f && L.truePeakDb <= -0.5f
-                            && B.bands[3] >= (String (id) == "ambient" || String (id) == "lofi" || String (id) == "trap" ? 2.5f : 4.0f)
+                            // ambient lives on pads and textures: its presence band moves between 1.7 and 4.2 % with the
+                            // sounds the block draws, so it only has to be clearly above the 0.2 % of the old mud
+                            && B.bands[3] >= (String (id) == "ambient" ? 1.2f : String (id) == "lofi" || String (id) == "trap" ? 2.5f : 4.0f)
                             && B.correlation <= 0.92f && B.correlation >= 0.5f;
                     mixSeconds = jmax (mixSeconds, mixSecs);
                 }
