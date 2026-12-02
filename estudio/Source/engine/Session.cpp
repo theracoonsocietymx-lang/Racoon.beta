@@ -2444,7 +2444,7 @@ void Session::buildBlockTemplate (const Genre& g)
         if (String (np.beaver) == "pad") automate (inst (beaver), String::fromUTF8 ("Mezcla A ↔ B"), { { 0.0, 0.0f }, { 32.0, 0.0f }, { 47.9, 100.0f }, { 48.0, 40.0f }, { 64.0, 40.0f } });
         else automate (inst (beaver), String::fromUTF8 ("Mezcla A ↔ B"), { { 0.0, 0.0f }, { 15.9, 100.0f }, { 16.0, 0.0f }, { 32.0, 0.0f }, { 47.9, 100.0f }, { 48.0, 30.0f }, { 64.0, 30.0f } });
 
-        // ---- Jerboa on the Master (before Hedgehog): straight through, and one pattern on the last beat of each phrase
+        // ---- Jerboa on the Master (before Hedgehog): straight through
         if (np.jerboa)
         {
             auto item = itemFor ("Jerboa");
@@ -2463,16 +2463,10 @@ void Session::buildBlockTemplate (const Genre& g)
                             // on the Master the notes of every channel arrive: only the automation switches it here
                             if (name == "Cambiar con las notas") prm->setValueNotifyingHost (0.0f);
                         }
-                // the patterns of the Inicial bank that only touch the fourth beat (the rest of the bar stays straight)
-                using G = variedad::Grupo;
-                const auto grupo = variedad::grupoDe (g.id, g.bpm);
-                float p7 = 9, p11 = 23, p15 = 21;      // stutter 1/16, rewind and silence on the 4
-                if (grupo == G::trap || grupo == G::hiphop) { p7 = 13; p11 = 11; p15 = 21; }     // scratch, reverse, silence
-                if (grupo == G::breaks) { p7 = 9; p11 = 23; p15 = 11; }
-                automate (jerboa.get(), String::fromUTF8 ("Patrón"),
-                          { { 0.0, 1.0f }, { 27.99, 1.0f }, { 28.0, p7 }, { 31.99, p7 }, { 32.0, 1.0f },
-                            { 43.99, 1.0f }, { 44.0, p11 }, { 47.99, p11 }, { 48.0, 1.0f },
-                            { 59.99, 1.0f }, { 60.0, p15 }, { 63.99, p15 }, { 64.0, 1.0f } });
+                // straight through the whole block: the stutter, tape rewind, scratch and reverse it used to put on the
+                // last beat of bars 8, 12 and 16 sounded like squeals out of place (Roberto heard them before bars 9
+                // and 13). The patterns stay in Jerboa for whoever wants to draw them by hand
+                automate (jerboa.get(), String::fromUTF8 ("Patrón"), { { 0.0, 1.0f }, { 64.0, 1.0f } });
             }
         }
     }
