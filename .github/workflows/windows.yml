@@ -9,6 +9,9 @@ on:
   push:
     tags: [ "v*" ]
 
+permissions:
+  contents: write
+
 jobs:
   plugins:
     name: Los 16 plugins
@@ -118,7 +121,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          & $iscc /Q "/DFuente=..\dist\Racoon-Windows" "/DVersion=1.0.0" windows\racoon.iss
+          # the version of the tag (v1.1.0 -> 1.1.0); by hand, 1.0.0
+          $ver = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.Substring(1) } else { "1.0.0" }
+          & $iscc /Q "/DFuente=..\dist\Racoon-Windows" "/DVersion=$ver" windows\racoon.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist/*.exe | Format-Table Name, Length
 
@@ -127,3 +132,15 @@ jobs:
           name: Racoon-Instalador-Windows
           path: dist/Racoon-*-Windows.exe
           compression-level: 0
+
+      - name: Subir a Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the Mac workflow may be creating the same release at the same moment: try twice
+          for i in 1 2; do
+            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --latest --title "Racoon $GITHUB_REF_NAME" --notes "Racoon para Mac y Windows. Gratis." || sleep 30
+          done
+          gh release upload "$GITHUB_REF_NAME" dist/Racoon-*-Windows.exe --clobber
