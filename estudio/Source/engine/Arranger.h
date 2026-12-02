@@ -3,13 +3,14 @@
 
 // Crear la rola completa: a selection (a loop of a few bars on several channels) becomes a whole song.
 // Forma::rola (the default): a shape for the genre's family and one instrument per job at a time.
-//   Club (house, techno, trance, dnb, breaks, afro house, ambient...): intro, build-up, breakdown, drop, break,
-//   drop 2 and outro, as DJs play them. Canción (trap, hip hop, reggaetón, dembow, cumbia, pop, lo-fi...): intro,
+//   Club (house, techno, trance, dnb, breaks, afro house, ambient...): the form Racoon always had, intro 8, verso
+//   16, subida 8, estribillo 16 (two or more times), puente 8, subida 8, estribillo 16 and final 8. The kick enters
+//   with the first verso and only stops in the puente, which lands past the middle (bar 88 of 128). Canción (trap, hip hop, reggaetón, dembow, cumbia, pop, lo-fi...): intro,
 //   estribillo, verso, estribillo, verso, estribillo, puente and outro, as beats for a voice are made.
 //   In every bar: the drums, one bass, one pad, one rhythmic harmony, one lead and at most one answer that only
 //   plays in the lead's gaps (50 hacks, 14 and 44). The second and third channels of a job take turns with the
 //   first (another phrase, another timbre: hack 39) instead of piling up. The kick never falls in the middle of a
-//   section; the only silence is an eighth before the drops (hack 06); loose hits only close the bar before a
+//   section; the only silence is an eighth before the drops, or the estribillo after the puente (hack 06); loose hits only close the bar before a
 //   bigger section; the crash marks the one of the drops and estribillos, every 16 bars.
 // Forma::fiesta (the shape of the video): the loop is the song, layers are only taken away. Intro 8
 // (the chords and the hats, half a bar of the hook in its last bar), verso 16 (the kick and the bass come in),

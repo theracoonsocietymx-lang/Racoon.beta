@@ -36,14 +36,14 @@ SongMakerPanel::SongMakerPanel (Session& s, Array<te::AudioTrack*> t, double a, 
     const double bpm = session.getBpm();
     const auto forma = arranger::Forma::rola;
     const double lo = arranger::minutesForBars (arranger::minBars (forma, familia), bpm), hi = arranger::minutesForBars (arranger::maxBars (forma, familia), bpm);
-    const int standard = familia == arranger::Familia::cancion ? 96 : 136;
+    const int standard = familia == arranger::Familia::cancion ? 96 : 168;
     minutes.setSliderStyle (Slider::LinearHorizontal);
     minutes.setRange (lo, hi, 0.0);
     minutes.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
     minutes.setDoubleClickReturnValue (true, arranger::minutesForBars (standard, bpm));
     minutes.onValueChange = [this]
     {
-        // only the lengths the shape allows (club 96, 136, 152, 184; canción 64, 96, 120)
+        // only the lengths the shape allows (club 128, 168, 208; canción 64, 96, 120)
         const double bpmNow = session.getBpm();
         const double snapped = arranger::minutesForBars (arranger::barsForMinutes (minutes.getValue(), bpmNow, arranger::Forma::rola, familia), bpmNow);
         if (std::abs (snapped - minutes.getValue()) > 1.0e-9) minutes.setValue (snapped, dontSendNotification);
@@ -163,8 +163,8 @@ void SongMakerPanel::paint (Graphics& g)
     g.drawFittedText (::racoon::i18n::tr (String::fromUTF8 (familia == arranger::Familia::cancion
                           ? "Forma de canción. En cada compás suena un solo instrumento por función: un bajo, un pad, unos acordes, una melodía y, en sus huecos, una respuesta. "
                             "Los otros canales de la misma función se turnan por sección. El bombo no se cae a media sección."
-                          : "Forma de club, como la tocan los DJs. En cada compás suena un solo instrumento por función: un bajo, un pad, unos acordes, una melodía y, en sus huecos, una respuesta. "
-                            "Los otros canales de la misma función se turnan por sección. El único silencio es una corchea antes de cada drop.")),
+                          : "Forma de club: intro, verso, subida y estribillo, el puente después de la mitad y el final. El kick entra en el primer verso y solo para en el puente. En cada compás suena un solo instrumento por función: un bajo, un pad, unos acordes, una melodía y, en sus huecos, una respuesta. "
+                            "Los otros canales de la misma función se turnan por sección. El único silencio es una corchea antes del estribillo que sale del puente.")),
                       howArea, Justification::topLeft, 3);
 }
 

@@ -34,7 +34,7 @@ std::vector<int> fiestaLengths()
 std::vector<int> rolaLengths (Familia f)
 {
     if (f == Familia::cancion) return { 64, 96, 120 };
-    return { 96, 136, 152, 184 };
+    return { 128, 168, 208 };
 }
 
 Familia familiaDe (const String& genreId, double bpm)
@@ -131,8 +131,9 @@ std::vector<Section> planFiesta (int totalBars)
     return out;
 }
 
-// Forma::rola. Club: intro 16, build-up 16, breakdown 16, drop 32, outro 16 (96); then a break of 8 and a second
-// drop of 32 (136); a breakdown of 24 and a break of 16 (152); drops of 48 (184).
+// Forma::rola. Club: the form Racoon had before (intro 8, then verso 16, subida 8 and estribillo 16 as many times
+// as fit, the puente 8, one more subida and estribillo, final 8). The kick enters with the first verso and only
+// stops in the puente, which always lands past the middle of the song: bar 88 of 128, 128 of 168, 168 of 208.
 // Canción: intro 8, estribillo 16, verso 16, estribillo 16, outro 8 (64); one more verso and estribillo (96); a
 // puente of 8 and a last estribillo (120)
 std::vector<Section> planRola (int totalBars, Familia fam)
@@ -146,7 +147,7 @@ std::vector<Section> planRola (int totalBars, Familia fam)
     auto add = [&] (Part p, int bars, const char* name)
     {
         const int n = ++seen[p];
-        out.push_back ({ p, String::fromUTF8 (name) + (n > 1 && p != Part::drop2 ? " " + String (n) : String()), bar, bars });
+        out.push_back ({ p, String::fromUTF8 (name) + (n > 1 ? " " + String (n) : String()), bar, bars });
         bar += bars;
     };
     if (fam == Familia::cancion)
@@ -160,17 +161,12 @@ std::vector<Section> planRola (int totalBars, Familia fam)
         add (Part::outro, 8, "Outro");
         return out;
     }
-    const int drop = total >= 184 ? 48 : 32;
-    add (Part::intro, 16, "Intro");
-    add (Part::build, 16, "Build-up");
-    add (Part::breakdown, total >= 152 ? 24 : 16, "Breakdown");
-    add (Part::drop, drop, "Drop");
-    if (total >= 136)
-    {
-        add (Part::bridge, total >= 152 ? 16 : 8, "Break");
-        add (Part::drop2, drop, "Drop 2");
-    }
-    add (Part::outro, 16, "Outro");
+    add (Part::intro, 8, "Intro");
+    for (int c = 0; c < (total - 48) / 40; ++c) { add (Part::verse, 16, "Verso"); add (Part::lift, 8, "Subida"); add (Part::chorus, 16, "Estribillo"); }
+    add (Part::bridge, 8, "Puente");
+    add (Part::lift, 8, "Subida");
+    add (Part::chorus, 16, "Estribillo");
+    add (Part::ending, 8, "Final");
     return out;
 }
 }
@@ -1605,64 +1601,61 @@ bool suenaRola (Role r, int rank, int count, const std::map<Role, int>& counts, 
 
     switch (part)
     {
-        case Part::intro:          // DJ intro: kick and hats, then the claps, the percussion and the pad
-            if (r == Role::kick || r == Role::hats || r == Role::rim) return true;
-            if (r == Role::shaker) return p >= 1 || n == 1;
-            if (r == Role::openHat || r == Role::snare || r == Role::clap) return lastPhrase;
-            if (isHand (r)) return n >= 2 && lastPhrase;
+        case Part::intro:          // the harmony and the hats, as before: the estribillo's world with less of it
+            if (r == Role::hats || r == Role::rim) return true;
+            if (r == Role::shaker) return bar >= bars / 2;
+            if (r == Role::pad || r == Role::chords) return turno (0);
             if (r == Role::texture) return rank == 0;
-            if (r == Role::pad) return rank == 0 && lastPhrase;
             return false;
-        case Part::build:          // the bass and the pad come in, the rhythmic harmony in its second half
-            if (r == Role::ride) return false;
-            if (isCore (r)) return true;
-            if (isHand (r)) return p >= 1 || n == 1;
+        case Part::verse:          // the kick and the bass come in and stay; no hook, room for the voice
+            if (r == Role::ride || r == Role::openHat) return false;
+            if (isCore (r) || r == Role::shaker) return true;
+            if (r == Role::perc) return odd;
+            if (isHand (r)) return false;
             if (r == Role::bass) return rank == 0;
             if (r == Role::pad) return turno (0);
-            if (r == Role::chords || r == Role::other) return turno (0) && (p >= 1 || n == 1);
-            if (r == Role::texture) return rank == 0 && p == 0;
+            if (r == Role::chords || r == Role::other) return turno (k % 2 == 1 ? 1 : 0);
+            if (r == Role::voice) return k % 2 == 1;
+            if (r == Role::lead) return odd && answer (k % 2 == 1) && ! (k % 2 == 1 && has (Role::voice));
+            if (r == Role::texture) return rank == 0;
             return false;
-        case Part::breakdown:      // no kick, no bass: the pad and the hook; the choir and the hats in the last phrase
-            if (r == Role::hats || r == Role::shaker) return n >= 2 && lastPhrase;
+        case Part::lift:           // the verso plus the percussion and the open hat: the kick does not stop
+            if (r == Role::ride) return false;
+            if (isCore (r) || r == Role::shaker || r == Role::perc) return true;
+            if (isHand (r)) return bar >= bars / 2;
+            if (r == Role::bass) return rank == 0;
             if (r == Role::pad) return turno (0);
-            if (r == Role::lead) return rank == 0;
-            if (r == Role::choir) return n >= 2 && lastPhrase;
-            if (r == Role::texture) return rank == 0 || p >= 1;
+            if (r == Role::chords || r == Role::other) return turno (0);
+            if (r == Role::choir) return k == nOcc - 1 && bar >= bars / 2;
+            if (r == Role::texture) return rank == 0;
             return false;
-        case Part::drop:
+        case Part::chorus:         // everything, with the hook; the answer in its second half
             if (r == Role::ride) return p >= n / 2;
             if (isCore (r) || r == Role::shaker || r == Role::perc) return true;
             if (isHand (r)) return odd;
             if (r == Role::bass) return rank == 0 || (rank == 1 && p >= n / 2);
             if (r == Role::pad) return turno (0);
-            if (r == Role::chords || r == Role::other) return turno (p < n / 2 ? 0 : 1);
-            if (r == Role::lead) return rank == 0 || (odd && answer (p % 4 == 3));
+            if (r == Role::chords || r == Role::other) return turno (k % 2 == 1 ? 1 : 0);
+            if (r == Role::lead) return rank == 0 || (odd && count >= 2 && rank == 1 + k % (count - 1));
+            if (r == Role::voice) return k == nOcc - 1 && p == 0;
+            if (r == Role::choir) return k == nOcc - 1 && odd;
             return false;
-        case Part::bridge:         // the break: no drums, no bass; the second pad, the voice and the choir
+        case Part::bridge:         // the breakdown, past the middle: no kick, no bass; the hats come back halfway
+            if (r == Role::hats || r == Role::shaker) return bar >= bars / 2;
             if (r == Role::pad) return turno (1);
+            if (r == Role::lead) return rank == 0;
             if (r == Role::voice) return true;
-            if (r == Role::lead) return ! has (Role::voice) && turno (1);
-            if (r == Role::choir) return lastPhrase;
+            if (r == Role::choir) return bar >= bars / 2;
             if (r == Role::texture) return rank == 0;
             return false;
-        case Part::drop2:          // the second drop: the voice opens it, the second harmony first, the choir in its middle
-            if (isCore (r) || isHand (r)) return true;
-            if (r == Role::bass) return rank == 0 || (rank == 1 && p >= n / 2);
-            if (r == Role::pad) return turno (0);
-            if (r == Role::chords || r == Role::other) return turno (p < n / 2 ? 1 : 0);
-            if (r == Role::voice) return p == 0;
-            if (r == Role::lead)
-            {
-                if (rank == 0) return ! (p == 0 && has (Role::voice));
-                return (p == 1 && answer (true)) || (p == n - 1 && n > 2 && answer (false));
-            }
-            if (r == Role::choir) return p == n / 2;
-            return false;
-        case Part::outro:          // the music leaves first, kick and hats stay for the next DJ
+        case Part::ending:         // one by one: the hook, the harmony, the bass; kick and hats stay for the next DJ
             if (r == Role::kick || r == Role::hats || r == Role::rim || r == Role::shaker) return true;
-            if (r == Role::snare || r == Role::clap || r == Role::openHat) return p == 0;
-            if (isHand (r)) return p == 0;
-            if (r == Role::bass || r == Role::pad) return rank == 0 && p == 0;
+            if (r == Role::snare || r == Role::clap || r == Role::openHat) return bar < bars / 2;
+            if (isHand (r)) return bar < bars / 4;
+            if (r == Role::lead) return rank == 0 && bar < bars / 4;
+            if (r == Role::chords || r == Role::other) return turno (0) && bar < bars / 4;
+            if (r == Role::bass) return rank == 0 && bar < bars / 2;
+            if (r == Role::pad) return turno (0) && bar < bars - 2;
             if (r == Role::texture) return rank == 0;
             return false;
         default: return false;
@@ -1672,7 +1665,8 @@ bool suenaRola (Role r, int rank, int count, const std::map<Role, int>& counts, 
 bool biggerNext (Familia fam, Part now, Part next)
 {
     if (next == Part::drop || next == Part::drop2) return true;
-    return fam == Familia::cancion && next == Part::chorus && (now == Part::intro || now == Part::bridge || now == Part::verse);
+    if (fam == Familia::club) return next == Part::chorus || (next == Part::verse && now == Part::intro);
+    return next == Part::chorus && (now == Part::intro || now == Part::bridge || now == Part::verse);
 }
 
 // the main melody's attacks (rank 0 of the lead, and the voice): an answer does not start with one of them. Under
@@ -1807,7 +1801,7 @@ static Result buildRola (Session& s, const Array<te::AudioTrack*>& selected, dou
         if (extraKit[(size_t) planIndex])
         {
             const bool big = sec.part == Part::drop || sec.part == Part::drop2 || sec.part == Part::chorus;
-            const bool lastOfBuild = sec.part == Part::build && b >= sec.bars - phraseBars;
+            const bool lastOfBuild = (sec.part == Part::build || sec.part == Part::lift) && b >= sec.bars - phraseBars;
             if (! ((big && b >= sec.bars / 2) || lastOfBuild)) return false;
         }
         const bool single = p.isAudio || p.kind == Kind::single;
@@ -1829,8 +1823,10 @@ static Result buildRola (Session& s, const Array<te::AudioTrack*>& selected, dou
             const bool intoBig = hasNext && biggerNext (fam, sec.part, sections[si + 1].part);
             // an eighth of silence on every channel only before a drop (and, in a canción, before the estribillo
             // that comes after the intro, a verso or the puente): the first kick lands as an event
-            const bool silenceBefore = intoBig && (sec.part == Part::breakdown || sec.part == Part::bridge || sec.part == Part::intro
-                                                    || (fam == Familia::cancion && sec.part == Part::verse && occ[si] == 0));
+            // (in a club song only the subida that comes out of the puente: the kick comes back as an event)
+            const bool silenceBefore = intoBig && (fam == Familia::club
+                ? sec.part == Part::lift && si > 0 && sections[si - 1].part == Part::bridge
+                : (sec.part == Part::bridge || sec.part == Part::intro || (sec.part == Part::verse && occ[si] == 0)));
             for (int b = 0; b < sec.bars; ++b)
             {
                 const int song = sec.startBar + b, i = song % L;

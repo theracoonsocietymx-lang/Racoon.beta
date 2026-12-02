@@ -1459,9 +1459,9 @@ int main (int argc, char** argv)
             std::cout << "rola completa (un instrumento por funcion)" << std::endl;
             {
                 StringArray shapeClub, shapeSong;
-                for (auto& sec : plan (136, Forma::rola, Familia::club)) shapeClub.add (sec.name + " " + String (sec.bars));
+                for (auto& sec : plan (128, Forma::rola, Familia::club)) shapeClub.add (sec.name + " " + String (sec.bars));
                 for (auto& sec : plan (96, Forma::rola, Familia::cancion)) shapeSong.add (sec.name + " " + String (sec.bars));
-                check (shapeClub.joinIntoString (", ") == "Intro 16, Build-up 16, Breakdown 16, Drop 32, Break 8, Drop 2 32, Outro 16"
+                check (shapeClub.joinIntoString (", ") == "Intro 8, Verso 16, Subida 8, Estribillo 16, Verso 2 16, Subida 2 8, Estribillo 2 16, Puente 8, Subida 3 8, Estribillo 3 16, Final 8"
                          && shapeSong.joinIntoString (", ") == "Intro 8, Estribillo 16, Verso 16, Estribillo 2 16, Verso 2 16, Estribillo 3 16, Outro 8",
                        "club: " + shapeClub.joinIntoString (", ") + " | canción: " + shapeSong.joinIntoString (", "));
                 bool lens = true;
@@ -1473,7 +1473,7 @@ int main (int argc, char** argv)
 
                 const auto jobs = puestos (s, loopTracks, 0.0, 64.0);     // the jobs in the block, before the song covers it
                 Options ro;
-                ro.totalBars = 136;
+                ro.totalBars = 128;
                 auto rr = build (s, loopTracks, 0.0, 64.0, ro);
                 MessageManager::getInstance()->runDispatchLoopUntil (300);
                 const int songBars = rr.sections.back().startBar + rr.sections.back().bars;
@@ -1489,22 +1489,26 @@ int main (int argc, char** argv)
                             melodic += count (j.track, any, b0, b0 + 4.0) > 0 ? 1 : 0;
                     if (melodic > worst) { worst = melodic; worstAt = String (b + 1); }
                     for (auto& sec : rr.sections)
-                        if (b >= sec.startBar && b < sec.startBar + sec.bars && (sec.part == Part::drop || sec.part == Part::drop2 || sec.part == Part::build)
+                        if (b >= sec.startBar && b < sec.startBar + sec.bars && sec.part != Part::intro && sec.part != Part::bridge
                             && count (kickT, kick, b0, b0 + 4.0) == 0) ++kickHoles;
                 }
-                // silences: only the eighth before each drop
+                // silences: only the eighth before the estribillo that comes out of the puente
+                int puenteAt = -1;
                 for (size_t si = 1; si < rr.sections.size(); ++si)
                 {
+                    if (rr.sections[si].part == Part::bridge) puenteAt = rr.sections[si].startBar;
                     const double at = rr.sections[si].startBar * 4.0;
                     int n = 0;
                     for (auto* t : loopTracks) n += jmax (0, count (t, any, at - 0.5, at));
-                    const bool drop = rr.sections[si].part == Part::drop || rr.sections[si].part == Part::drop2;
-                    if (! drop && n == 0 && rr.sections[si - 1].part != Part::bridge) loose += 100;
-                    if (drop && n > 0) ++loose;
+                    const bool afterPuente = rr.sections[si].part == Part::chorus && rr.sections[si - 1].part == Part::lift
+                                             && si >= 2 && rr.sections[si - 2].part == Part::bridge;
+                    if (! afterPuente && n == 0 && rr.sections[si - 1].part != Part::bridge && rr.sections[si - 1].part != Part::intro) loose += 100;
+                    if (afterPuente && n > 0) ++loose;
                 }
-                check (rr.ok && rr.sections.size() == 7 && worst >= 3 && worst <= 5 && kickHoles == 0 && loose == 0,
+                check (rr.ok && rr.sections.size() == 11 && worst >= 3 && worst <= 5 && kickHoles == 0 && loose == 0 && puenteAt * 2 > songBars,
                        "rola de club: a lo más " + String (worst) + " canales melódicos a la vez (compás " + worstAt + "), "
-                           + String (kickHoles) + " compases sin bombo en build-up y drops, silencio solo antes de los drops (" + String (loose) + ")");
+                           + String (kickHoles) + " compases sin bombo fuera de intro y puente, puente en el compás " + String (puenteAt + 1)
+                           + " de " + String (songBars) + ", silencios fuera de lugar (" + String (loose) + ")");
                 for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
             }
         }
