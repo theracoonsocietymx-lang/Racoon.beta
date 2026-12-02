@@ -313,6 +313,9 @@ int Session::nivelar (double fromBeat, double toBeat)
         return { ts.toTime (te::BeatPosition::fromBeats (best)), ts.toTime (te::BeatPosition::fromBeats (best + span)) };
     };
     auto file = File::getSpecialLocation (File::tempDirectory).getChildFile ("racoon-nivel-" + String (Random::getSystemRandom().nextInt()) + ".wav");
+    // the renders run in place: no progress window, no clicks or timers while the block is half made
+    std::optional<ScopedValueSetter<bool>> quietRender;
+    if (ui != nullptr) quietRender.emplace (ui->quiet, true);
     struct Medida { te::AudioTrack* t; P papel; bool answer; float lufs; };
     std::vector<Medida> medidas;
     float kick = -100.0f;

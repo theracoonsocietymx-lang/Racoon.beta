@@ -63,7 +63,8 @@ Novedades del 1 de diciembre (las maquetas vuelven a sonar en orden):
   Los golpes sueltos solo cierran el compas anterior a una seccion mas grande; el platillo marca el uno de los drops y
   estribillos, cada 16 compases. (La forma anterior sigue en el codigo como Forma::fiesta; Modo DJ no cambia.)
 - Arreglado: Racoon se cerraba si elegias otro genero (o el mismo otra vez) mientras el bloque se armaba. Mientras
-  Racoon arma o abre un proyecto, los clics en otro genero se ignoran hasta que termina.
+  Racoon arma o abre un proyecto, los clics en otro genero se ignoran hasta que termina. La medicion de niveles ya no
+  abre ventana de progreso ni deja correr nada mientras el bloque esta a medio armar.
 - Niveles medidos: al crear el bloque y en cada ALEATORIA, Racoon toca cada canal solo, mide su volumen y mueve su fader
   para que quede en su lugar junto al bombo (bajo justo abajo, melodia y voz al frente, pads atras, texturas al fondo).
 
