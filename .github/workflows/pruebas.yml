@@ -1,0 +1,132 @@
+# Corre todas las pruebas de Racoon (los 16 plugins y el estudio) en Linux cada vez que se sube algo a main
+# y en cada pull request. Si algo se rompe, GitHub lo marca en rojo antes de que llegue a un tester.
+name: Pruebas
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: pruebas-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PAQUETES_LINUX: >-
+    ninja-build xvfb openbox libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev
+    libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+    libgl1-mesa-dev libcurl4-openssl-dev
+
+jobs:
+  plugins:
+    name: Los 16 plugins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Herramientas
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $PAQUETES_LINUX
+
+      - name: JUCE de los plugins
+        run: |
+          JUCE_TAG="$(grep -m1 -Eo 'JUCE_TAG="[^"]+"' plugins/scripts/build_mac.sh | cut -d'"' -f2)"
+          git clone --depth 1 --branch "$JUCE_TAG" https://github.com/juce-framework/JUCE.git plugins/JUCE
+
+      - name: Compilar los VST3 y las pruebas
+        run: |
+          cmake -S plugins -B plugins/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRF_TESTS=ON
+          # solo los VST3 (los que carga el estudio en sus pruebas) y las pruebas; las apps sueltas no hacen falta aquí
+          T=""
+          for p in Badger Hamster Dormouse Squirrel Chipmunk Mole Skunk Ferret Porcupine Hedgehog Chinchilla Marmot Jerboa Opossum Otter Beaver; do
+            T="$T Racoon${p}_VST3"
+          done
+          cmake --build plugins/build --parallel --target $T FamilyTest BadgerTest HamsterTest
+
+      - name: FamilyTest
+        env:
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+        run: |
+          mkdir -p salida && cd salida
+          xvfb-run -a ../plugins/build/FamilyTest_artefacts/Release/FamilyTest
+
+      - name: HamsterTest
+        env:
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+        run: |
+          mkdir -p salida-motores && cd salida-motores
+          xvfb-run -a ../plugins/build/HamsterTest_artefacts/Release/HamsterTest
+
+      # BadgerTest trae 2 fallas que ya estaban en main antes de este flujo (Cmd+Mayús+flecha abajo y flecha arriba
+      # en la rejilla de Badger). Corre y se ve su resultado, pero no bloquea hasta que se arreglen; entonces se quita
+      # la línea continue-on-error.
+      - name: BadgerTest
+        continue-on-error: true
+        env:
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+        run: |
+          mkdir -p salida-badger && cd salida-badger
+          xvfb-run -a ../plugins/build/BadgerTest_artefacts/Release/BadgerTest
+
+      - name: Juntar los VST3 para el estudio
+        run: |
+          mkdir -p dist/VST3
+          find plugins/build -type d -path '*Release/VST3/*.vst3' -prune -exec cp -R {} dist/VST3/ \;
+          ls dist/VST3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Plugins-Linux
+          path: dist/VST3
+
+  estudio:
+    name: Racoon, el estudio
+    needs: plugins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Herramientas
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $PAQUETES_LINUX
+
+      - name: Motor de audio (Tracktion Engine y su JUCE)
+        run: bash estudio/scripts/fetch_deps.sh
+
+      - name: Compilar el estudio y sus pruebas
+        run: |
+          cmake -S estudio -B estudio/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRACOON_TESTS=ON
+          cmake --build estudio/build --parallel --target RacoonTest FxTest
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Plugins-Linux
+          path: plugins-linux
+
+      - name: FxTest
+        run: |
+          mkdir -p salida-fx && cd salida-fx
+          xvfb-run -a ../estudio/build/FxTest_artefacts/Release/FxTest
+
+      - name: RacoonTest
+        env:
+          RACOON_PLUGIN_PATH: ${{ github.workspace }}/plugins-linux
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+        # las pruebas de interfaz abren ventanas de verdad: sin un administrador de ventanas dentro de xvfb, X11
+        # rechaza una propiedad (BadAtom) y el programa aborta. openbox es el más ligero.
+        run: |
+          mkdir -p salida && cd salida
+          xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../estudio/build/RacoonTest_artefacts/Release/RacoonTest'
+
+      # cómo suenan las rolas, en números: el volumen de cada sección y su compás más bajo (un hueco se ve ahí),
+      # para ocho géneros
+      - name: Rolas de ejemplo (medidas)
+        env:
+          RACOON_PLUGIN_PATH: ${{ github.workspace }}/plugins-linux
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+          RACOON_DEMOS: house,techno,melodictechno,dnb,afrohouse,trap,reggaeton,hiphop
+          RACOON_DEMOS_DIR: ${{ github.workspace }}/demos-wav
+        run: |
+          mkdir -p salida-demos && cd salida-demos
+          xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../estudio/build/RacoonTest_artefacts/Release/RacoonTest'

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Racoon carga plugins VST3 y AU firmados por otros (o sin firmar) -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <!-- algunos plugins de terceros generan codigo en memoria -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <!-- grabar desde el microfono o la interfaz de audio -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+</dict>
+</plist>

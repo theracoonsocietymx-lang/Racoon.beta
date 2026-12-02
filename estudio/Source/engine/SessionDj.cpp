@@ -1,7 +1,16 @@
-// Included by Session.cpp: Modo DJ, a whole track built to mix with a song that was measured.
+#include "SessionPartes.h"
+
+namespace racoon
+{
+using namespace juce;
+using namespace sesion_partes;
+
+// Modo DJ, a whole track built to mix with a song that was measured.
 
 Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
 {
+    if (busy > 0) return {};
+    const ScopedValueSetter<int> making (busy, busy + 1);
     ResultadoDJ r;
     if (! a.ok || a.bpm <= 0.0) { r.texto = a.error; return r; }
     const Genre& base = dj::generoPara (a);
@@ -12,32 +21,13 @@ Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
     if (g.major) g.harmonic = false;
     buildBlockTemplate (g);
 
-    // the block's last phrase (everything playing) becomes the loop the song is made from: its 4 bars go to the start
-    // and the rest of the block is cleared (the arranger writes the whole song from there)
-    auto* um = &edit->getUndoManager();
+    // the whole block is the loop the song is made from: each channel brings all it plays in its 16 bars (the block
+    // gives the second channels of a job their own phrase), and the DJ shape decides where each one sounds
     Array<te::AudioTrack*> tracks;
     for (auto* t : te::getAudioTracks (*edit))
     {
         bool any = false;
-        for (auto* c : t->getClips())
-            if (auto* mc = dynamic_cast<te::MidiClip*> (c))
-            {
-                any = true;
-                auto& seq = mc->getSequence();
-                const bool drums = t->getName().startsWith ("Hamster") || t->getName().startsWith ("Mole");
-                struct N { double b, l; int p, v; };
-                std::vector<N> keep;
-                for (auto* n : seq.getNotes())
-                {
-                    const double b = n->getStartBeat().inBeats();
-                    if (b < 48.0 - 1e-6) continue;
-                    if (drums && b >= 63.0 - 1e-6) continue;           // the block's fill: the song makes its own
-                    keep.push_back ({ b - 48.0, n->getLengthBeats().inBeats(), n->getNoteNumber(), n->getVelocity() });
-                }
-                seq.clear (um);
-                for (auto& n : keep) seq.addNote (n.p, te::BeatPosition::fromBeats (n.b), te::BeatDuration::fromBeats (jmin (n.l, 16.0 - n.b)), n.v, 0, um);
-                mc->setEnd (edit->tempoSequence.toTime (te::BeatPosition::fromBeats (16.0)), true);
-            }
+        for (auto* c : t->getClips()) if (dynamic_cast<te::MidiClip*> (c) != nullptr) { any = true; break; }
         if (any) tracks.add (t);
     }
 
@@ -45,7 +35,7 @@ Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
     o.forma = arranger::Forma::dj;
     o.totalBars = jlimit (arranger::minBars (arranger::Forma::dj), arranger::maxBars (arranger::Forma::dj), totalBars);
     o.soloBateriaEnBordes = true;
-    const auto res = arranger::build (*this, tracks, 0.0, 16.0, o);
+    const auto res = arranger::build (*this, tracks, 0.0, 64.0, o);
     if (! res.ok) { r.texto = res.message; return r; }
     int bars = 0, intro = 0, outro = 0;
     for (auto& sec : res.sections)
@@ -69,4 +59,5 @@ Session::ResultadoDJ Session::buildDjTool (const dj::Analisis& a, int totalBars)
     edit->state.setProperty ("racoonDj", t, nullptr);
     structureChanged();
     return r;
+}
 }

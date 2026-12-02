@@ -1,4 +1,11 @@
-// Included by Session.cpp. The clean-track certificate: next to an exported song, a text file that lists every sample
+#include "SessionPartes.h"
+
+namespace racoon
+{
+using namespace juce;
+using namespace sesion_partes;
+
+// The clean-track certificate: next to an exported song, a text file that lists every sample
 // that really sounds in it (the pads Hamster's notes fire, the instrument Squirrel plays, the waves Badger loads, the
 // audio clips of the library), each with its library, author, license and origin, and the credits the CC BY licenses
 // ask for, ready to paste. What Racoon cannot vouch for (a third-party plugin, an audio file of your own) is listed apart.
@@ -341,4 +348,5 @@ Result Session::writeCleanTrackCertificate (const File& audio, File* written) co
     if (! out.replaceWithText (t, false, false, "\n")) return Result::fail (tr ("No se pudo escribir el certificado."));
     if (written != nullptr) *written = out;
     return Result::ok();
+}
 }

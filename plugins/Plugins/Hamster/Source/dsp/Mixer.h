@@ -42,6 +42,9 @@ public:
     void process (const AuxSettings& s, float* l, float* r, int n, double bpm);
     // message thread: rebuild the impulse response when a convolution type changes
     void updateImpulse (int type, float size, float tone);
+    // offline renders (an export): waits until the response asked for is the one that sounds, 2 s at most.
+    // The convolution loads it on a background thread and swaps it in during a later block.
+    void waitForImpulse();
     float level = 0.0f;
 private:
     double sr = 48000.0;
@@ -49,6 +52,7 @@ private:
     juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 512 } };
     bool convReady = false;
     int irType = -1; float irSize = -1.0f, irTone = -1.0f;
+    int irLength = 0;
     DelayLine dl[2], pre[2];
     float fb[2] {}; TptOnePole dlLp[2];
     float baseNow = -1.0f;   // delay time that glides to the new division (no click)

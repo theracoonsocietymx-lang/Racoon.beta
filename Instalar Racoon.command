@@ -26,7 +26,8 @@ if [ -f "$TOP/muestras/catalogo.json" ]; then
   if grep -q '"perfil":"completo"' "$DEST/catalogo.json" 2>/dev/null; then
     echo "Ya esta la biblioteca completa en $DEST"
   else
-    rsync -a --delete "$TOP/muestras/" "$DEST/" && echo "Listas en $DEST"
+    # sin --delete: lo que hayas guardado tu en esta carpeta se queda
+    rsync -a "$TOP/muestras/" "$DEST/" && echo "Listas en $DEST"
   fi
 fi
 
@@ -34,9 +35,16 @@ echo ""
 echo "=== Modelo para Separar en stems (81 MB, una sola vez) ==="
 paso 0.04 0.02 "Bajando el modelo para separar en stems"
 MODEL="$HOME/Music/Racoon/Modelos/ggml-model-htdemucs-4s-f16.bin"
+# huella SHA-256 del modelo con el que se probo Racoon: si no coincide, no se usa (Racoon revisa la misma)
+MODEL_SHA="72b17c42d308982ddb5069bc3bf48b81a5aac4cb6516e4366c0fa7cef6df0064"
+if [ -s "$MODEL" ] && [ "$(shasum -a 256 "$MODEL" | awk '{print $1}')" != "$MODEL_SHA" ]; then
+  echo "El modelo que estaba no es el esperado; se vuelve a bajar."
+  rm -f "$MODEL"
+fi
 if [ ! -s "$MODEL" ]; then
   mkdir -p "$(dirname "$MODEL")"
-  if curl -L --fail --progress-bar -o "$MODEL.descargando" "https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-4s-f16.bin"; then
+  if curl -L --fail --progress-bar -o "$MODEL.descargando" "https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-4s-f16.bin" \
+     && [ "$(shasum -a 256 "$MODEL.descargando" | awk '{print $1}')" = "$MODEL_SHA" ]; then
     mv "$MODEL.descargando" "$MODEL" && echo "Listo en $MODEL"
   else
     rm -f "$MODEL.descargando"

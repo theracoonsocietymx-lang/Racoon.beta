@@ -1,25 +1,9 @@
-#include "Session.h"
-#include "AudioTools.h"
-#include <set>
-#include "CrashLog.h"
-#include <map>
-#include "Muestras.h"
-#include "Behaviour.h"
-#include "fx/NativeFx.h"
-#include "Devices.h"
-#include "SoundLibrary.h"
-#include "I18n.h"
-#include "Genres.h"
-#include "Tarareo.h"
-#include "DJ.h"
-#include "Gusto.h"
-#include "Arranger.h"
-#include "ui/Recetario.h"
-#include "ui/Aleatorio.h"
+#include "SessionPartes.h"
 
 namespace racoon
 {
 using namespace juce;
+using namespace sesion_partes;
 
 namespace
 {
@@ -203,6 +187,8 @@ void Session::prepareNewEdit()
 
 void Session::newProject (bool withTemplate, bool housito, const Genre* genre)
 {
+    if (busy > 0) return;                       // a click while a block is being made: the first one finishes
+    const ScopedValueSetter<int> making (busy, busy + 1);
     crashlog::note (String ("Proyecto nuevo") + (genre != nullptr ? String (" (") + genre->id + ")" : String()));
     auto dir = appDataFolder().getChildFile ("Sin guardar");
     dir.createDirectory();
@@ -231,6 +217,8 @@ void Session::newProject (bool withTemplate, bool housito, const Genre* genre)
 
 bool Session::openProject (const File& file)
 {
+    if (busy > 0) return false;
+    const ScopedValueSetter<int> opening (busy, busy + 1);
     crashlog::note ("Abrir " + file.getFullPathName());
     if (! file.existsAsFile())
         return false;
@@ -1638,11 +1626,6 @@ int Session::splitHamsterOutputs (te::AudioTrack& t, int numOutputs)
 // Every channel has its part: drums (Hamster), bass (Badger), pads (Dormouse), chords (Chipmunk), melody (Squirrel),
 // guitar (Ferret), choir (Porcupine), percussion (Mole), a loop through Skunk and a voice through Chinchilla.
 // Phrase 1 presents, phrase 2 adds chords and melody, phrase 3 is the break (no kick), phrase 4 has everything.
-#include "Variedad.inc"
-#include "Mezcla.inc"
-#include "Certificado.inc"
-#include "TarareoSession.inc"
-#include "DjSession.inc"
 
 namespace
 {
@@ -2461,7 +2444,7 @@ void Session::buildBlockTemplate (const Genre& g)
         if (String (np.beaver) == "pad") automate (inst (beaver), String::fromUTF8 ("Mezcla A ↔ B"), { { 0.0, 0.0f }, { 32.0, 0.0f }, { 47.9, 100.0f }, { 48.0, 40.0f }, { 64.0, 40.0f } });
         else automate (inst (beaver), String::fromUTF8 ("Mezcla A ↔ B"), { { 0.0, 0.0f }, { 15.9, 100.0f }, { 16.0, 0.0f }, { 32.0, 0.0f }, { 47.9, 100.0f }, { 48.0, 30.0f }, { 64.0, 30.0f } });
 
-        // ---- Jerboa on the Master (before Hedgehog): straight through, and one pattern on the last beat of each phrase
+        // ---- Jerboa on the Master (before Hedgehog): straight through
         if (np.jerboa)
         {
             auto item = itemFor ("Jerboa");
@@ -2480,19 +2463,18 @@ void Session::buildBlockTemplate (const Genre& g)
                             // on the Master the notes of every channel arrive: only the automation switches it here
                             if (name == "Cambiar con las notas") prm->setValueNotifyingHost (0.0f);
                         }
-                // the patterns of the Inicial bank that only touch the fourth beat (the rest of the bar stays straight)
-                using G = variedad::Grupo;
-                const auto grupo = variedad::grupoDe (g.id, g.bpm);
-                float p7 = 9, p11 = 23, p15 = 21;      // stutter 1/16, rewind and silence on the 4
-                if (grupo == G::trap || grupo == G::hiphop) { p7 = 13; p11 = 11; p15 = 21; }     // scratch, reverse, silence
-                if (grupo == G::breaks) { p7 = 9; p11 = 23; p15 = 11; }
-                automate (jerboa.get(), String::fromUTF8 ("Patrón"),
-                          { { 0.0, 1.0f }, { 27.99, 1.0f }, { 28.0, p7 }, { 31.99, p7 }, { 32.0, 1.0f },
-                            { 43.99, 1.0f }, { 44.0, p11 }, { 47.99, p11 }, { 48.0, 1.0f },
-                            { 59.99, 1.0f }, { 60.0, p15 }, { 63.99, p15 }, { 64.0, 1.0f } });
+                // straight through the whole block: the stutter, tape rewind, scratch and reverse it used to put on the
+                // last beat of bars 8, 12 and 16 sounded like squeals out of place (Roberto heard them before bars 9
+                // and 13). The patterns stay in Jerboa for whoever wants to draw them by hand
+                automate (jerboa.get(), String::fromUTF8 ("Patrón"), { { 0.0, 1.0f }, { 64.0, 1.0f } });
             }
         }
     }
+
+    // ---- one instrument per job in each phrase: the newer animals take turns with the others instead of piling up,
+    // the kick and the bass play the whole block (RACOON_BLOQUE_ORIGINAL=1: the block as it was written above)
+    if (SystemStats::getEnvironmentVariable ("RACOON_BLOQUE_ORIGINAL", {}).isEmpty())
+        racoon::arranger::acomodarBloque (*this, (int) bars);
 
     // ---- levels and space
     setVolume (kickT, 0.0f); setVolume (drums, hasDrums ? -1.0f : -6.0f); setVolume (bass, -2.0f); setVolume (pad, hasDrums ? -9.0f : -4.0f); setVolume (keys, -9.0f);
@@ -2534,6 +2516,8 @@ void Session::buildBlockTemplate (const Genre& g)
     }
     // ---- the mix: every part with its chain, the master set for the genre
     if (SystemStats::getEnvironmentVariable ("RACOON_SIN_MEZCLA", {}).isEmpty()) autoMix (true);
+    // the levels measured, not guessed: each preset of this block at its place next to the kick
+    if (SystemStats::getEnvironmentVariable ("RACOON_SIN_NIVELES", {}).isEmpty()) nivelar (0.0, beats);
 
     getTransport().setLoopRange ({ 0_tp, edit->tempoSequence.toTime (bp (beats)) });
     getTransport().looping = true;

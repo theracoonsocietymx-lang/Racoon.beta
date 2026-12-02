@@ -189,8 +189,30 @@ void AuxBus::updateImpulse (int type, float size, float tone)
     if (type == irType && std::abs (size - irSize) < 0.04f && std::abs (tone - irTone) < 0.04f) return;
     irType = type; irSize = size; irTone = tone;
     auto ir = makeImpulseResponse (type - 1, size, tone, sr);
+    irLength = ir.getNumSamples();
     conv.loadImpulseResponse (std::move (ir), sr, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::no, dsp::Convolution::Normalise::no);
     convReady = true;
+}
+
+void AuxBus::waitForImpulse()
+{
+    if (! convReady || irLength <= 0) return;
+    juce::AudioBuffer<float> z (2, 512);
+    auto silence = [&]
+    {
+        z.clear();
+        dsp::AudioBlock<float> b (z);
+        conv.process (dsp::ProcessContextReplacing<float> (b));
+    };
+    for (int i = 0; i < 400; ++i)
+    {
+        silence();
+        if (std::abs (conv.getCurrentIRSize() - irLength) <= 2) break;
+        juce::Thread::sleep (5);
+    }
+    // its short crossfade from the previous response ends before the audio comes
+    for (int done = 0; done < (int) (0.1 * sr); done += 512) silence();
+    conv.reset();
 }
 
 void AuxBus::process (const AuxSettings& s, float* l, float* r, int n, double bpm)

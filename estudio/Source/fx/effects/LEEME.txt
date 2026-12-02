@@ -1,0 +1,14 @@
+Efectos nativos de Racoon
+
+Seis carpetas de aquí llevan nombre de animal por historia: así se llamaban estos efectos antes de que esos animales
+pasaran a ser los plugins de la pandilla (los de plugins/Plugins). No son los mismos programas. Aquí son:
+
+  Skunk       Saturador
+  Ferret      Delay
+  Chinchilla  Reverb
+  Hedgehog    Compresor
+  Mole        Filtro automático
+  Porcupine   EQ de ocho bandas
+
+Los nombres de carpeta, de archivo y de namespace se conservan porque las pruebas (Tests/fx) y los proyectos guardados
+dependen de ellos. Lo que ve el usuario es el nombre de la derecha.

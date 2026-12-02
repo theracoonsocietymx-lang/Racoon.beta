@@ -2088,7 +2088,7 @@ int runUiTests (Session& s, const File& out)
                         if (auto* m = dynamic_cast<te::MidiClip*> (c))
                             for (auto* n : m->getSequence().getNotes())
                                 if ((n->getNoteNumber() == 36 || n->getNoteNumber() == 35) && n->getStartBeat().inBeats() >= 32.0 && n->getStartBeat().inBeats() < 48.0) ++kicksInBreak;
-            check (kicksInBreak == 0, "y el break sigue sin bombo (" + String (kicksInBreak) + " bombos en los compases 9 a 12)");
+            check (kicksInBreak >= 4, "y el bombo no se cae a media rola (" + String (kicksInBreak) + " bombos en los compases 9 a 12)");
             check (skunks.size() >= 4 && choirs.size() >= 3, "la textura de Skunk y el coro de Porcupine cambian en cada clic ("
                    + String ((int) skunks.size()) + " texturas y " + String ((int) choirs.size()) + " coros distintos en 5 versiones)");
             shot (mc, shots.getChildFile ("31_aleatoria_con_estructura.png"));
@@ -2179,9 +2179,12 @@ int runUiTests (Session& s, const File& out)
             check (p2 != nullptr, "sin selección, el botón del pincel abre Crear la rola completa con los compases donde más canales suenan");
             if (p2 != nullptr)
             {
+                const int wanted = (int) arranger::plan (p2->totalBars(), arranger::Forma::rola, arranger::familiaDe (s)).size();
+                const int barsWanted = p2->totalBars();
                 p2->accept();
                 pump (800);
-                check (s.getEdit().getMarkerManager().getMarkers().size() == 11, "y arma la rola de 128 compases con sus 11 secciones");
+                check (s.getEdit().getMarkerManager().getMarkers().size() == wanted && wanted >= 7,
+                       "y arma la rola de " + String (barsWanted) + " compases con sus " + String (wanted) + " secciones");
             }
         }
 

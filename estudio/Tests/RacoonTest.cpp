@@ -349,6 +349,79 @@ int main (int argc, char** argv)
         std::cout << "playing " << (int) s.getTransport().isPlaying() << " pos " << s.getTransport().getPosition().inSeconds() << std::endl;
         return 0;
     }
+    // RACOON_DEMOS=house,trap: for each genre a new block and the song made from the whole block, both exported to
+    // RACOON_DEMOS_DIR (block.wav and rola.wav), with how long the block took and where each fader ended
+    if (auto ids = SystemStats::getEnvironmentVariable ("RACOON_DEMOS", {}); ids.isNotEmpty())
+    {
+        using namespace racoon::arranger;
+        Session s (engine, uiB);
+        File dir (SystemStats::getEnvironmentVariable ("RACOON_DEMOS_DIR", File::getCurrentWorkingDirectory().getChildFile ("demos").getFullPathName()));
+        dir.createDirectory();
+        for (auto& id : StringArray::fromTokens (ids, ",", ""))
+        {
+            const Genre* g = nullptr;
+            for (auto& x : genres()) if (String (x.id) == id) g = &x;
+            if (g == nullptr) { std::cout << "sin genero " << id << std::endl; continue; }
+            const auto t0 = Time::getMillisecondCounterHiRes();
+            s.newProject (true, false, g);
+            MessageManager::getInstance()->runDispatchLoopUntil (300);
+            const auto t1 = Time::getMillisecondCounterHiRes();
+            auto& ae = s.getEdit();
+            std::cout << "==== " << id << " bloque en " << String ((t1 - t0) / 1000.0, 1) << " s" << std::endl;
+            for (auto* t : te::getAudioTracks (ae))
+                if (auto* v = t->getVolumePlugin()) std::cout << "  " << t->getName().paddedRight (' ', 26) << String (v->getVolumeDb(), 1) << " dB" << std::endl;
+            ExportOptions o;
+            o.sampleRate = 44100.0;
+            o.bitDepth = 16;
+            o.tailSeconds = 1.5;
+            o.loopOnly = true;
+            o.destination = dir.getChildFile (id + "-bloque.wav");
+            std::cout << "  bloque: " << (s.exportMix (o).wasOk() ? "ok" : "fallo") << std::endl;
+            Array<te::AudioTrack*> tracks;
+            for (auto* t : te::getAudioTracks (ae)) if (kindOf (*t) != TrackKind::returnBus) tracks.add (t);
+            Options ro;
+            ro.totalBars = familiaDe (s) == Familia::cancion ? 96 : 136;
+            auto r = build (s, tracks, 0.0, 64.0, ro);
+            MessageManager::getInstance()->runDispatchLoopUntil (300);
+            String names;
+            for (auto& sec : r.sections) names << sec.name << " " << sec.bars << ", ";
+            std::cout << "  rola: " << r.message << " | " << names << std::endl;
+            o.loopOnly = false;
+            o.destination = dir.getChildFile (id + "-rola.wav");
+            std::cout << "  rola: " << (s.exportMix (o).wasOk() ? "ok" : "fallo") << std::endl;
+            // what it sounds like, in numbers: the loudness of each section and the quietest bar of each one (a hole
+            // shows as a bar far under its section)
+            AudioBuffer<float> buf;
+            double sr = 44100.0;
+            if (racoon::audio::readFile (engine, o.destination, buf, sr))
+            {
+                const auto whole = racoon::audio::measureLoudness (buf, sr);
+                std::cout << "  rola entera: " << whole.summary() << std::endl;
+                const double secPerBar = 4.0 * 60.0 / s.getBpm();
+                for (auto& sec : r.sections)
+                {
+                    const int a = (int) (sec.startBar * secPerBar * sr), b = jmin (buf.getNumSamples(), (int) ((sec.startBar + sec.bars) * secPerBar * sr));
+                    if (b <= a) continue;
+                    AudioBuffer<float> part (buf.getNumChannels(), b - a);
+                    for (int c = 0; c < buf.getNumChannels(); ++c) part.copyFrom (c, 0, buf, c, a, b - a);
+                    float quiet = 0.0f;
+                    int quietBar = 0;
+                    for (int k = 0; k < sec.bars; ++k)
+                    {
+                        const int x = (int) (k * secPerBar * sr), y = jmin (part.getNumSamples(), (int) ((k + 1) * secPerBar * sr));
+                        if (y <= x) continue;
+                        float rms = 0.0f;
+                        for (int c = 0; c < part.getNumChannels(); ++c) rms = jmax (rms, part.getRMSLevel (c, x, y - x));
+                        const float db = Decibels::gainToDecibels (rms, -100.0f);
+                        if (k == 0 || db < quiet) { quiet = db; quietBar = k + 1; }
+                    }
+                    std::cout << "    " << sec.name.paddedRight (' ', 12) << String (racoon::audio::measureLoudness (part, sr).integratedLufs, 1)
+                              << " LUFS, compás más bajo " << quietBar << ": " << String (quiet, 1) << " dB RMS" << std::endl;
+                }
+            }
+        }
+        return 0;
+    }
     // RACOON_MAPA=house,techno: the block of each genre and the song made from it, bar by bar, channel by channel
     if (auto ids = SystemStats::getEnvironmentVariable ("RACOON_MAPA", {}); ids.isNotEmpty())
     {
@@ -601,14 +674,22 @@ int main (int argc, char** argv)
             double end = 0.0;
             for (auto* c : t->getClips())
                 end = jmax (end, e.tempoSequence.toBeats (c->getPosition().getEnd()).inBeats());
-            if (end >= 63.99) ++full; else shortOnes << t->getName() << " (" << String (end, 1) << ") ";
+            // every channel plays in the block, and its clips start and end on the one of a phrase of 4 bars
+            // (each channel has its turns: a phrase where it rests has no clip)
+            bool onPhrases = ! t->getClips().isEmpty();
+            for (auto* c : t->getClips())
+            {
+                const double a = e.tempoSequence.toBeats (c->getPosition().getStart()).inBeats(), b = e.tempoSequence.toBeats (c->getPosition().getEnd()).inBeats();
+                onPhrases = onPhrases && std::abs (a / 16.0 - std::round (a / 16.0)) < 1.0e-6 && std::abs (b / 16.0 - std::round (b / 16.0)) < 1.0e-6 && b <= 64.01;
+            }
+            if (onPhrases && end > 15.99) ++full; else shortOnes << t->getName() << " (" << String (end, 1) << ") ";
         }
         // the newer animals the genre of the start block uses (Marmot, Opossum, Otter, Beaver)
         int nuevos = 0;
         for (auto* t : te::getAudioTracks (e))
             for (auto* a : { "Marmot", "Opossum", "Otter", "Beaver" }) if (t->getName().startsWith (a)) ++nuevos;
         check (nuevos >= 1 && channels == 11 + nuevos, String (11 + nuevos) + " canales de instrumentos y sonidos (Kick y Groove aparte, " + String (nuevos) + " de los nuevos): " + String (channels));
-        check (full == channels, "todos los canales cubren el bloque de 64 tiempos " + shortOnes);
+        check (full == channels, "todos los canales tocan en el bloque, con sus clips en frases de 4 compases " + shortOnes);
         check (te::getAudioTracks (e).size() == 13 + nuevos, "con los 2 retornos");
         check (countNotes (e) > 400, "notas del bloque: " + String (countNotes (e)));
         if (havePlugins)
@@ -1024,7 +1105,7 @@ int main (int argc, char** argv)
             Array<te::AudioTrack*> tracks;
             for (auto* t : te::getAudioTracks (ge)) if (t->getName() != "Reverb" && t->getName() != "Delay") tracks.add (t);
             const int clipsBefore = [&] { int n = 0; for (auto* t : tracks) n += t->getClips().size(); return n; }();
-            s.copyRange (tracks, 6.0, 22.0);
+            s.copyRange (tracks, 26.0, 42.0);      // across the phrases 2 and 3: the channels of both turns
             ge.getUndoManager().beginNewTransaction();
             auto pasted = s.pasteAt (*tracks.getFirst(), 64.0);
             const int clipsAfter = [&] { int n = 0; for (auto* t : tracks) n += t->getClips().size(); return n; }();
@@ -1218,7 +1299,7 @@ int main (int argc, char** argv)
         std::cout << "rola completa (quitar capas)" << std::endl;
         {
             using namespace racoon::arranger;
-            auto p64 = plan (64);
+            auto p64 = plan (64, Forma::fiesta);
             StringArray shape64;
             for (auto& sec : p64) shape64.add (sec.name + " " + String (sec.bars));
             check (shape64.joinIntoString (", ") == "Intro 8, Verso 16, Subida 8, Estribillo 16, Puente 8, Final 8",
@@ -1228,11 +1309,11 @@ int main (int argc, char** argv)
             for (int l : fiestaLengths())
             {
                 int t = 0;
-                for (auto& sec : plan (l)) { t += sec.bars; lengthsOk = lengthsOk && sec.bars % 8 == 0; }
+                for (auto& sec : plan (l, Forma::fiesta)) { t += sec.bars; lengthsOk = lengthsOk && sec.bars % 8 == 0; }
                 lengthsOk = lengthsOk && t == l;
                 lens << l << " ";
             }
-            check (lengthsOk && barsForMinutes (4.0, 124.0) == 128, "duraciones posibles " + lens.trim() + "; 4 minutos a 124 BPM son 128 compases");
+            check (lengthsOk && barsForMinutes (4.0, 124.0, Forma::fiesta) == 128, "duraciones posibles " + lens.trim() + "; 4 minutos a 124 BPM son 128 compases");
 
             s.newProject (true, false, &defaultGenre());
             auto& ae = s.getEdit();
@@ -1251,7 +1332,8 @@ int main (int argc, char** argv)
                             const double at = nt->getStartBeat().inBeats() + mc->getContentStartBeat().inBeats();
                             if (at < 64.0 - 1.0e-6) loopNotes[t].insert ({ nt->getNoteNumber(), (int) std::lround (at * 48.0) % (4 * 48) });
                         }
-            Options ao;     // Forma::fiesta, 128 bars
+            Options ao;
+            ao.forma = Forma::fiesta;   // 128 bars
             auto res = build (s, loopTracks, 0.0, 64.0, ao);
             MessageManager::getInstance()->runDispatchLoopUntil (300);
             check (res.ok && res.sections.size() == 11, "rola de 128 compases en 11 secciones: " + res.message);
@@ -1372,6 +1454,63 @@ int main (int argc, char** argv)
                    "loop de 4 con su fill: la caja va pareja (" + String (lo) + " golpes por compás) y el fill solo cierra cada 8 del estribillo ("
                        + String (fillsAt8) + " fills, " + String (fillsElsewhere) + " fuera de lugar)");
             for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
+
+            // ------------------------------------------------ Forma::rola: one instrument per job, a shape per family
+            std::cout << "rola completa (un instrumento por funcion)" << std::endl;
+            {
+                StringArray shapeClub, shapeSong;
+                for (auto& sec : plan (128, Forma::rola, Familia::club)) shapeClub.add (sec.name + " " + String (sec.bars));
+                for (auto& sec : plan (96, Forma::rola, Familia::cancion)) shapeSong.add (sec.name + " " + String (sec.bars));
+                check (shapeClub.joinIntoString (", ") == "Intro 8, Verso 16, Subida 8, Estribillo 16, Verso 2 16, Subida 2 8, Estribillo 2 16, Puente 8, Subida 3 8, Estribillo 3 16, Final 8"
+                         && shapeSong.joinIntoString (", ") == "Intro 8, Estribillo 16, Verso 16, Estribillo 2 16, Verso 2 16, Estribillo 3 16, Outro 8",
+                       "club: " + shapeClub.joinIntoString (", ") + " | canción: " + shapeSong.joinIntoString (", "));
+                bool lens = true;
+                for (auto fam : { Familia::club, Familia::cancion })
+                    for (int l : rolaLengths (fam)) { int t = 0; for (auto& sec : plan (l, Forma::rola, fam)) t += sec.bars; lens = lens && t == l; }
+                check (lens && familiaDe ("trap", 140.0) == Familia::cancion && familiaDe ("house", 124.0) == Familia::club
+                         && familiaDe ("reggaeton", 95.0) == Familia::cancion && familiaDe ("techno", 130.0) == Familia::club,
+                       "las duraciones suman bien; trap y reggaetón son canción, house y techno son club");
+
+                const auto jobs = puestos (s, loopTracks, 0.0, 64.0);     // the jobs in the block, before the song covers it
+                Options ro;
+                ro.totalBars = 128;
+                auto rr = build (s, loopTracks, 0.0, 64.0, ro);
+                MessageManager::getInstance()->runDispatchLoopUntil (300);
+                const int songBars = rr.sections.back().startBar + rr.sections.back().bars;
+                // per bar: how many melodic and harmonic channels sound at once, and whether the kick holds
+                int worst = 0, kickHoles = 0, loose = 0;
+                String worstAt;
+                for (int b = 0; b < songBars; ++b)
+                {
+                    const double b0 = b * 4.0;
+                    int melodic = 0;
+                    for (auto& j : jobs)
+                        if (! j.drums && (j.role == Role::pad || j.role == Role::chords || j.role == Role::lead || j.role == Role::choir || j.role == Role::voice))
+                            melodic += count (j.track, any, b0, b0 + 4.0) > 0 ? 1 : 0;
+                    if (melodic > worst) { worst = melodic; worstAt = String (b + 1); }
+                    for (auto& sec : rr.sections)
+                        if (b >= sec.startBar && b < sec.startBar + sec.bars && sec.part != Part::intro && sec.part != Part::bridge
+                            && count (kickT, kick, b0, b0 + 4.0) == 0) ++kickHoles;
+                }
+                // silences: only the eighth before the estribillo that comes out of the puente
+                int puenteAt = -1;
+                for (size_t si = 1; si < rr.sections.size(); ++si)
+                {
+                    if (rr.sections[si].part == Part::bridge) puenteAt = rr.sections[si].startBar;
+                    const double at = rr.sections[si].startBar * 4.0;
+                    int n = 0;
+                    for (auto* t : loopTracks) n += jmax (0, count (t, any, at - 0.5, at));
+                    const bool afterPuente = rr.sections[si].part == Part::chorus && rr.sections[si - 1].part == Part::lift
+                                             && si >= 2 && rr.sections[si - 2].part == Part::bridge;
+                    if (! afterPuente && n == 0 && rr.sections[si - 1].part != Part::bridge && rr.sections[si - 1].part != Part::intro) loose += 100;
+                    if (afterPuente && n > 0) ++loose;
+                }
+                check (rr.ok && rr.sections.size() == 11 && worst >= 3 && worst <= 5 && kickHoles == 0 && loose == 0 && puenteAt * 2 > songBars,
+                       "rola de club: a lo más " + String (worst) + " canales melódicos a la vez (compás " + worstAt + "), "
+                           + String (kickHoles) + " compases sin bombo fuera de intro y puente, puente en el compás " + String (puenteAt + 1)
+                           + " de " + String (songBars) + ", silencios fuera de lugar (" + String (loose) + ")");
+                for (int k = 0; k < 3 && countNotes (ae) != notesBefore; ++k) { ae.undo(); MessageManager::getInstance()->runDispatchLoopUntil (100); }
+            }
         }
 
         // ------------------------------------------------ the whole song from a loop (Modo DJ: intro y outro para mezclar)

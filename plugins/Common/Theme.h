@@ -91,6 +91,7 @@ namespace Draw
     // window background
     juce::Image background (int w, int h);
     // brutalist box: fill + border + hard shadow, drawn inside r
+    extern const juce::Colour outlineInk;   // the ink of outlines and hard shadows
     void box (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fill, float border = 2.0f, float shadow = 3.0f, bool pressed = false);
     // the Racoon mask (antifaz) used in the header
     void racoonMark (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour face, juce::Colour mask, juce::Colour eyes);

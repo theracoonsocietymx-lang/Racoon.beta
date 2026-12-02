@@ -1,0 +1,92 @@
+# Compila Racoon con los 16 plugins para Mac (Apple Silicon e Intel) en los servidores de GitHub y deja el .dmg listo.
+# Nadie tiene que compilar en su Mac: el .dmg queda en Artifacts y, al etiquetar una versión (v1.2.0), en Releases.
+#
+# Firma de Apple (opcional): si el repositorio tiene estos secrets, el .dmg sale firmado y notarizado y abre en
+# cualquier Mac sin avisos. Sin ellos sale con firma local, como hasta ahora.
+#   MACOS_CERT_P12        el certificado "Developer ID Application" exportado como .p12, en base64
+#   MACOS_CERT_PASSWORD   la contraseña de ese .p12
+#   MACOS_SIGN_ID         el nombre completo, p. ej. "Developer ID Application: The Racoon Society (ABCDE12345)"
+#   APPLE_ID              el correo de la cuenta de Apple Developer
+#   APPLE_TEAM_ID         el Team ID (10 caracteres)
+#   APPLE_APP_PASSWORD    una contraseña de app de appleid.apple.com
+name: Racoon para Mac
+
+on:
+  workflow_dispatch:
+  push:
+    tags: [ "v*" ]
+  pull_request:
+    paths:
+      - ".github/workflows/mac.yml"
+      - "estudio/scripts/**"
+      - "plugins/scripts/**"
+      - "estudio/CMakeLists.txt"
+      - "plugins/CMakeLists.txt"
+      - "estudio/Source/engine/Arranger.*"
+      - "estudio/Source/engine/Session*"
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    name: Racoon y los 16 plugins
+    runs-on: macos-latest
+    timeout-minutes: 360
+    env:
+      RACOON_TODO: "1"
+      HAY_FIRMA: ${{ secrets.MACOS_CERT_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Certificado de Apple
+        if: env.HAY_FIRMA == 'true'
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12 }}
+          P12_PASS: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/racoon.keychain-db"; KC_PASS="$(uuidgen)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASS" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "RACOON_SIGN_ID=${{ secrets.MACOS_SIGN_ID }}" >> "$GITHUB_ENV"
+
+      - name: Los 16 plugins
+        run: bash plugins/scripts/build_mac.sh
+
+      - name: Racoon, el estudio, con los plugins y las muestras adentro
+        env:
+          RACOON_MUESTRAS_DIR: ${{ github.workspace }}/muestras
+        run: bash estudio/scripts/build_mac.sh
+
+      - name: Notarizar
+        if: env.HAY_FIRMA == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          DMG="$(ls estudio/dist/*.dmg | head -1)"
+          codesign --force --timestamp -s "$RACOON_SIGN_ID" "$DMG"
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$DMG"
+          spctl -a -t open --context context:primary-signature -v "$DMG"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Racoon-Mac
+          path: estudio/dist/*.dmg
+          compression-level: 0
+
+      - name: Subir a Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Racoon $GITHUB_REF_NAME" --notes "Racoon para Mac y Windows. Gratis."
+          gh release upload "$GITHUB_REF_NAME" estudio/dist/*.dmg --clobber

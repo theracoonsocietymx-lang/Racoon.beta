@@ -57,9 +57,9 @@ public:
     void setRealValue (const juce::String& id, float realValue);   // message thread, notifies the host
 
     // transport, refreshed every block
-    double bpm() const noexcept          { return hostBpm; }
-    double ppq() const noexcept          { return hostPpq; }
-    bool isPlaying() const noexcept      { return hostPlaying; }
+    double bpm() const noexcept          { return hostBpm.load (std::memory_order_relaxed); }
+    double ppq() const noexcept          { return hostPpq.load (std::memory_order_relaxed); }
+    bool isPlaying() const noexcept      { return hostPlaying.load (std::memory_order_relaxed); }
     double sampleRate() const noexcept   { return sr; }
     static double syncSeconds (int divisionIndex, double bpm);     // index into divisionNames()
     static const juce::StringArray& divisionNames();               // 1/1 .. 1/128 with dotted and triplet
@@ -113,8 +113,9 @@ protected:
     int maxBlockSize = 512;
 
 private:
-    double hostBpm = 120.0, hostPpq = 0.0;
-    bool hostPlaying = false;
+    // written by the audio thread every block; the editor reads them too, so they are atomic
+    std::atomic<double> hostBpm { 120.0 }, hostPpq { 0.0 };
+    std::atomic<bool> hostPlaying { false };
     int currentProgram = 0;
 
     juce::AudioBuffer<float> dry, dryDelay;

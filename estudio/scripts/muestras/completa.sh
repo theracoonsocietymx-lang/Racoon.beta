@@ -53,11 +53,18 @@ if [ ! -f "$STAGE/catalogo.json" ]; then
 fi
 rm -f "$STAGE/.entradas.json.tmp"
 
-# cambia la normal por la completa de un jalon
+# cambia la normal por la completa de un jalon. La anterior va a la Papelera (no se borra): si guardaste algo tuyo
+# en esa carpeta, lo recuperas de ahi.
 OLD="$DEST (anterior)"
 rm -rf "$OLD"
 [ -d "$DEST" ] && mv "$DEST" "$OLD"
-mv "$STAGE" "$DEST" && rm -rf "$OLD"
+if mv "$STAGE" "$DEST"; then
+  if [ -d "$OLD" ]; then
+    TRASH="$HOME/.Trash"
+    [ "$(uname)" = "Darwin" ] || TRASH="$HOME/.local/share/Trash/files"
+    mkdir -p "$TRASH" && mv "$OLD" "$TRASH/Muestras Racoon (anterior $(date +%Y-%m-%d_%H%M%S))" 2>/dev/null || rm -rf "$OLD"
+  fi
+fi
 rm -rf "$WORK/descargas"
 echo "Lista: $(du -sh "$DEST" | cut -f1) en $DEST"
 exit 0

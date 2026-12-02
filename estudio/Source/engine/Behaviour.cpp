@@ -254,7 +254,7 @@ void RacoonUIBehaviour::recreatePluginWindowContentAsync (te::Plugin& p)
 
 void RacoonUIBehaviour::runTaskWithProgressBar (te::ThreadPoolJobWithProgress& task)
 {
-    if (headlessMode || ! MessageManager::getInstance()->isThisTheMessageThread())
+    if (headlessMode || quiet || ! MessageManager::getInstance()->isThisTheMessageThread())
     {
         while (task.runJob() == ThreadPoolJob::jobNeedsRunningAgain) {}
         return;
