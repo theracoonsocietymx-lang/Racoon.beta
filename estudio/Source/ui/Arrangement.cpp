@@ -431,6 +431,12 @@ void ClipComponent::paint (Graphics& g)
     const bool selected = vs.session.getSelection().isSelected (clip.get());
     const bool muted = clip->isMuted();
 
+    // a cartoon block: rounded flat corners, everything inside kept to them, the ink outline on top
+    const float rad = jmin (6.0f, (float) jmin (r.getWidth(), r.getHeight()) * 0.3f);
+    Path shapeOfClip;
+    shapeOfClip.addRoundedRectangle (r.toFloat(), rad);
+    Graphics::ScopedSaveState keepClip (g);
+    g.reduceClipRegion (shapeOfClip);
     g.setColour (muted ? C::ash : col);
     g.fillRect (r);
     if (muted)
@@ -500,8 +506,8 @@ void ClipComponent::paint (Graphics& g)
         }
     }
 
-    g.setColour (selected ? Brand::leche : S::shade);
-    g.drawRect (getLocalBounds(), selected ? 3 : 1);
+    g.setColour (selected ? Brand::leche : Draw::outlineInk);
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (selected ? 1.5f : 1.0f), rad, selected ? 3.0f : 2.0f);
 
     // while it moves or changes size: exactly where it starts and ends (bar.beat.sixteenth)
     if (dragged && (mode == Mode::move || mode == Mode::trimStart || mode == Mode::trimEnd))

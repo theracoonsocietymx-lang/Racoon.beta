@@ -77,6 +77,9 @@ Font Fonts::mono (float h)     { return Font (FontOptions (tfBodyBold()).withHei
 // ===================================================================== drawing helpers
 namespace Draw
 {
+// the ink of every outline and hard shadow: darker than the panels so it reads on them
+const juce::Colour outlineInk { 0xff0a0809 };
+
 void engraved (Graphics& g, const String& text, Rectangle<float> r, Font f, Justification j, Colour col)
 {
     // surfaces are light now: light label colours from the old palette become ink
@@ -111,21 +114,23 @@ void glyph (Graphics& g, Rectangle<float> r, int, Colour c, float)
 
 void box (Graphics& g, Rectangle<float> r, Colour fill, float border, float shadow, bool pressed)
 {
-    auto body = r.withTrimmedRight (shadow).withTrimmedBottom (shadow);
+    // neo-brutalist and cartoon: flat fill, a thick outline in ink, rounded flat corners and the hard shadow
+    // of the brand. A very dark fill gets lifted a step so the outline and the shadow read against the panels
+    auto body = r.withTrimmedRight (shadow).withTrimmedBottom (shadow).reduced (border * 0.5f);
     if (pressed) body = body.translated (shadow, shadow);
-    else if (shadow > 0.0f)
+    const float rad = std::min (7.0f, body.getHeight() * 0.32f);
+    if (! pressed && shadow > 0.0f)
     {
-        g.setColour (S::shade);
-        g.fillRect (body.translated (shadow, shadow));
+        g.setColour (outlineInk);
+        g.fillRoundedRectangle (body.translated (shadow, shadow), rad);
     }
+    if (fill.getPerceivedBrightness() < 0.2f) fill = juce::Colour (0xff4a4146);
     g.setColour (fill);
-    g.fillRect (body);
+    g.fillRoundedRectangle (body, rad);
     if (border > 0.0f)
     {
-        // a hairline on dark fills, the brand's hard border on coloured ones
-        const bool dark = fill.getPerceivedBrightness() < 0.35f;
-        g.setColour (dark ? juce::Colour (0xff3a3236) : S::shade);
-        g.drawRect (body, dark ? 1.0f : border);
+        g.setColour (outlineInk);
+        g.drawRoundedRectangle (body, rad, std::max (2.5f, border));
     }
 }
 
@@ -152,21 +157,35 @@ void racoonMark (Graphics& g, Rectangle<float> r, Colour face, Colour mask, Colo
 
 void panel (Graphics& g, Rectangle<float> r, const String& title, bool lit)
 {
-    // a dark card with a hairline; the title is a sticker in the plugin's colour
+    // a dark card with a thick ink outline, rounded flat corners and a hard shadow; the title is a sticker
+    // in the accent colour with its own outline
+    auto body = r.withTrimmedRight (4.0f).withTrimmedBottom (4.0f).reduced (1.0f);
+    const float rad = 10.0f;
+    g.setColour (outlineInk);
+    g.fillRoundedRectangle (body.translated (4.0f, 4.0f), rad);
     g.setColour (lit ? S::cardDim : S::card);
-    g.fillRect (r);
-    g.setColour (juce::Colour (0xff3a3236));
-    g.drawRect (r, 1.0f);
-    g.setColour (S::accent());
-    g.fillRect (r.withHeight (3.0f));
+    g.fillRoundedRectangle (body, rad);
+    {
+        Graphics::ScopedSaveState keep (g);
+        Path clip; clip.addRoundedRectangle (body, rad);
+        g.reduceClipRegion (clip);
+        g.setColour (S::accent());
+        g.fillRect (body.withHeight (5.0f));
+    }
+    g.setColour (outlineInk);
+    g.drawRoundedRectangle (body, rad, 2.0f);
     if (title.isNotEmpty())
     {
         const auto f = Fonts::label (10.5f).withExtraKerningFactor (0.09f);
         const String t = upper (title);
-        const float tw = GlyphArrangement::getStringWidth (f, ::racoon::i18n::tr (t)) + 14.0f;
-        auto chip = Rectangle<float> (r.getX() + 10.0f, r.getY() + 7.0f, std::min (tw, r.getWidth() - 24.0f), 17.0f);
+        const float tw = GlyphArrangement::getStringWidth (f, ::racoon::i18n::tr (t)) + 16.0f;
+        auto chip = Rectangle<float> (body.getX() + 10.0f, body.getY() + 9.0f, std::min (tw, body.getWidth() - 24.0f), 18.0f);
+        g.setColour (outlineInk);
+        g.fillRoundedRectangle (chip.translated (2.0f, 2.0f), 5.0f);
         g.setColour (S::accent());
-        g.fillRect (chip);
+        g.fillRoundedRectangle (chip, 5.0f);
+        g.setColour (outlineInk);
+        g.drawRoundedRectangle (chip, 5.0f, 1.5f);
         g.setColour (S::shade);
         g.setFont (f);
         g.drawFittedText (::racoon::i18n::tr (t), chip.toNearestInt(), Justification::centred, 1, 0.8f);
@@ -245,15 +264,15 @@ void AncientLook::drawRotarySlider (Graphics& g, int x, int y, int w, int h, flo
 
     Path track;
     track.addCentredArc (c.x, c.y, r - 2.0f, r - 2.0f, 0.0f, start, end, true);
-    g.setColour (S::ink.withAlpha (0.16f));
-    g.strokePath (track, PathStrokeType (3.0f, PathStrokeType::mitered, PathStrokeType::butt));
+    g.setColour (Draw::outlineInk);
+    g.strokePath (track, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
     const float from = bipolar ? (start + end) * 0.5f : start;
     if (std::abs (ang - from) > 0.01f)
     {
         Path arc;
         arc.addCentredArc (c.x, c.y, r - 2.0f, r - 2.0f, 0.0f, std::min (from, ang), std::max (from, ang), true);
-        g.setColour (enabled ? S::ink : S::inkFaint);
-        g.strokePath (arc, PathStrokeType (3.0f, PathStrokeType::mitered, PathStrokeType::butt));
+        g.setColour (enabled ? S::accent() : S::inkFaint);
+        g.strokePath (arc, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
     // a 20-sided knob: round enough to read as turning, with facets that turn with it, and the hard shadow
@@ -262,7 +281,7 @@ void AncientLook::drawRotarySlider (Graphics& g, int x, int y, int w, int h, flo
     const auto kc = c.translated (-sh * 0.5f, -sh * 0.5f);
     const float pr = side * 0.5f;
     Path poly;
-    constexpr int faces = 20;
+    constexpr int faces = 48;   // round, like a cartoon knob
     for (int i = 0; i < faces; ++i)
     {
         const float a = ang + MathConstants<float>::twoPi * ((float) i + 0.5f) / (float) faces;
@@ -270,18 +289,20 @@ void AncientLook::drawRotarySlider (Graphics& g, int x, int y, int w, int h, flo
         if (i == 0) poly.startNewSubPath (v); else poly.lineTo (v);
     }
     poly.closeSubPath();
-    g.setColour (S::shade);
+    g.setColour (Draw::outlineInk);
     g.fillPath (poly, AffineTransform::translation (sh, sh));
     g.setColour (enabled ? S::knob : S::cardDim);
     g.fillPath (poly);
-    g.setColour (S::shade);
-    g.strokePath (poly, PathStrokeType (std::max (1.5f, side * 0.045f), PathStrokeType::mitered));
+    g.setColour (Draw::outlineInk);
+    g.strokePath (poly, PathStrokeType (std::max (2.0f, side * 0.06f), PathStrokeType::mitered));
     // indicator
     const float ir = side * 0.40f;
     const Point<float> p1 (kc.x + std::sin (ang) * ir * 0.25f, kc.y - std::cos (ang) * ir * 0.25f);
     const Point<float> p2 (kc.x + std::sin (ang) * ir, kc.y - std::cos (ang) * ir);
-    g.setColour (S::shade);
-    g.drawLine ({ p1, p2 }, std::max (2.0f, side * 0.09f));
+    // the indicator: a fat line with round ends and a dot at its tip
+    g.setColour (Draw::outlineInk);
+    Path ind; ind.startNewSubPath (p1); ind.lineTo (p2);
+    g.strokePath (ind, PathStrokeType (std::max (2.5f, side * 0.11f), PathStrokeType::curved, PathStrokeType::rounded));
 }
 
 void AncientLook::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle style, Slider& s)
@@ -323,8 +344,9 @@ void AncientLook::drawButtonBackground (Graphics& g, Button& b, const Colour&, b
 {
     auto r = b.getLocalBounds().toFloat();
     const bool on = b.getToggleState();
-    const float sh = r.getHeight() >= 20.0f ? 3.0f : 2.0f;
-    Colour fill = on ? S::hi : (over ? Colours::white : S::card);
+    const float sh = r.getHeight() >= 24.0f ? 4.0f : (r.getHeight() >= 20.0f ? 3.0f : 2.0f);
+    // cartoon: on is Limón, the pointer over it paints it in the plugin's colour, the rest a warm grey block
+    Colour fill = on ? S::hi : (over ? S::accent() : S::card);
     if (! b.isEnabled()) fill = S::cardDim;
     Draw::box (g, r, fill, 1.5f, sh, down);
 }
@@ -332,8 +354,9 @@ void AncientLook::drawButtonBackground (Graphics& g, Button& b, const Colour&, b
 void AncientLook::drawButtonText (Graphics& g, TextButton& b, bool, bool down)
 {
     g.setFont (getTextButtonFont (b, b.getHeight()));
-    g.setColour (b.isEnabled() ? S::ink : S::inkFaint);
-    const float sh = b.getHeight() >= 20 ? 3.0f : 2.0f;
+    // on a light fill (on in Limón, or the accent under the pointer) the text turns dark so it reads
+    g.setColour (! b.isEnabled() ? S::inkFaint : (b.getToggleState() || b.isOver() ? S::shade : S::ink));
+    const float sh = b.getHeight() >= 24 ? 4.0f : (b.getHeight() >= 20 ? 3.0f : 2.0f);
     auto r = b.getLocalBounds().toFloat().withTrimmedRight (sh).withTrimmedBottom (sh);
     if (down) r = r.translated (sh, sh);
     g.drawFittedText (::racoon::i18n::tr (friendlyCase (b.getButtonText())), r.toNearestInt().reduced (3, 0), Justification::centred, 1, 0.85f);
@@ -346,16 +369,19 @@ void AncientLook::drawToggleButton (Graphics& g, ToggleButton& b, bool over, boo
     auto r = b.getLocalBounds().toFloat();
     const float s = std::min (14.0f, r.getHeight() - 4.0f);
     auto bx = Rectangle<float> (s, s).withCentre ({ r.getX() + s * 0.5f + 2.0f, r.getCentreY() });
-    g.setColour (over ? Colours::white : S::card);
-    g.fillRect (bx);
-    g.setColour (S::ink);
-    g.drawRect (bx, 1.5f);
+    g.setColour (Draw::outlineInk);
+    g.fillRoundedRectangle (bx.translated (2.0f, 2.0f), 3.5f);
+    g.setColour (b.getToggleState() ? S::accent() : (over ? juce::Colour (0xff463c41) : juce::Colour (0xff3a3236)));
+    g.fillRoundedRectangle (bx, 3.5f);
+    g.setColour (Draw::outlineInk);
+    g.drawRoundedRectangle (bx, 3.5f, 2.0f);
     if (b.getToggleState())
     {
-        g.setColour (S::accent());
-        g.fillRect (bx.reduced (3.0f));
-        g.setColour (S::ink);
-        g.drawRect (bx.reduced (3.0f), 1.0f);
+        Path tick;
+        tick.startNewSubPath (bx.getX() + bx.getWidth() * 0.25f, bx.getCentreY());
+        tick.lineTo (bx.getX() + bx.getWidth() * 0.45f, bx.getBottom() - bx.getHeight() * 0.28f);
+        tick.lineTo (bx.getRight() - bx.getWidth() * 0.22f, bx.getY() + bx.getHeight() * 0.27f);
+        g.strokePath (tick, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
     }
     if (b.getButtonText().isNotEmpty())
     {
@@ -367,21 +393,26 @@ void AncientLook::drawToggleButton (Graphics& g, ToggleButton& b, bool over, boo
 
 void AncientLook::drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box)
 {
-    auto r = Rectangle<float> (0, 0, (float) w, (float) h);
-    g.setColour (box.isMouseOver (true) ? Colours::white : S::card);
-    g.fillRect (r);
-    g.setColour (S::ink);
-    g.drawRect (r, 1.5f);
-    // arrow block
-    auto ab = r.removeFromRight (16.0f);
-    g.setColour (S::hi);
-    g.fillRect (ab.reduced (1.5f));
-    g.setColour (S::ink);
-    g.drawVerticalLine ((int) ab.getX(), 0.0f, (float) h);
+    auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (1.0f);
+    const float rad = std::min (6.0f, r.getHeight() * 0.3f);
+    g.setColour (box.isMouseOver (true) ? juce::Colour (0xff463c41) : juce::Colour (0xff3a3236));
+    g.fillRoundedRectangle (r, rad);
+    // arrow block, rounded on the outside
+    auto ab = r.withLeft (r.getRight() - 17.0f);
+    {
+        Graphics::ScopedSaveState keep (g);
+        Path clip; clip.addRoundedRectangle (r, rad);
+        g.reduceClipRegion (clip);
+        g.setColour (S::hi);
+        g.fillRect (ab);
+    }
+    g.setColour (Draw::outlineInk);
+    g.drawVerticalLine ((int) ab.getX(), r.getY(), r.getBottom());
+    g.drawRoundedRectangle (r, rad, 2.0f);
     Path a;
     const float cx = ab.getCentreX(), cy = (float) h * 0.5f;
     a.addTriangle (cx - 3.5f, cy - 2.0f, cx + 3.5f, cy - 2.0f, cx, cy + 2.5f);
-    g.setColour (box.isEnabled() ? S::ink : S::inkFaint);
+    g.setColour (box.isEnabled() ? S::shade : S::inkFaint);   // on the Limón arrow block
     g.fillPath (a);
 }
 
@@ -400,7 +431,9 @@ Font AncientLook::getPopupMenuFont() { return Fonts::body (15.0f); }
 void AncientLook::drawPopupMenuBackground (Graphics& g, int w, int h)
 {
     g.fillAll (S::card);
-    g.setColour (S::ink);
+    g.setColour (S::accent());
+    g.fillRect (0, 0, w, 4);
+    g.setColour (Draw::outlineInk);
     g.drawRect (0, 0, w, h, 2);
 }
 
@@ -482,11 +515,15 @@ void AncientLook::drawTooltip (Graphics& g, const String& text, int w, int h)
 
 void AncientLook::drawScrollbar (Graphics& g, ScrollBar&, int x, int y, int w, int h, bool vertical, int ts, int tsz, bool over, bool)
 {
-    g.setColour (S::ink.withAlpha (0.12f));
+    g.setColour (S::ink.withAlpha (0.06f));
     g.fillRect (x, y, w, h);
-    g.setColour (over ? S::ink : S::inkSoft);
-    if (vertical) g.fillRect ((float) x + (float) w * 0.2f, (float) ts, (float) w * 0.6f, (float) tsz);
-    else g.fillRect ((float) ts, (float) y + (float) h * 0.2f, (float) tsz, (float) h * 0.6f);
+    auto th = vertical ? Rectangle<float> ((float) x + (float) w * 0.18f, (float) ts + 1.0f, (float) w * 0.64f, (float) tsz - 2.0f)
+                       : Rectangle<float> ((float) ts + 1.0f, (float) y + (float) h * 0.18f, (float) tsz - 2.0f, (float) h * 0.64f);
+    const float rad = std::min (th.getWidth(), th.getHeight()) * 0.5f;
+    g.setColour (over ? S::accent() : S::inkSoft);
+    g.fillRoundedRectangle (th, rad);
+    g.setColour (Draw::outlineInk);
+    g.drawRoundedRectangle (th, rad, 1.5f);
 }
 
 void AncientLook::fillTextEditorBackground (Graphics& g, int w, int h, TextEditor&) { g.setColour (Colours::white); g.fillRect (0, 0, w, h); }

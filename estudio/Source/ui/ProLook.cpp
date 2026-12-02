@@ -58,60 +58,56 @@ ProLook::ProLook()
 
 void ProLook::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s)
 {
+    // cartoon knob: a fat track and value arc with round ends, a round body with an ink outline and the
+    // hard shadow, and a fat indicator
     const auto area = Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
     const float size = jmin (area.getWidth(), area.getHeight());
     const auto c = area.getCentre();
-    const float rArc = size * 0.5f - 3.0f;
-    const float rBody = rArc - 6.0f;
+    const float rArc = size * 0.5f - 4.0f;
+    const float rBody = rArc - 7.0f;
     const bool over = s.isMouseOverOrDragging();
     const bool bipolar = (bool) s.getProperties().getWithDefault ("bipolar", false);
     const float angle = start + pos * (end - start);
+    const auto ink = Draw::outlineInk;
 
-    // track and value arcs
     Path track;
     track.addCentredArc (c.x, c.y, rArc, rArc, 0.0f, start, end, true);
-    g.setColour (Pro::line);
-    g.strokePath (track, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::butt));
+    g.setColour (ink);
+    g.strokePath (track, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
     const float from = bipolar ? (start + end) * 0.5f : start;
     if (std::abs (angle - from) > 0.001f)
     {
         Path val;
         val.addCentredArc (c.x, c.y, rArc, rArc, 0.0f, jmin (from, angle), jmax (from, angle), true);
         g.setColour (over ? Pro::value.brighter (0.15f) : Pro::value);
-        g.strokePath (val, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::butt));
+        g.strokePath (val, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
     }
-    // body: flat, with a hairline
-    g.setColour (Pro::raised);
-    g.fillEllipse (Rectangle<float> (rBody * 2.0f, rBody * 2.0f).withCentre (c));
-    g.setColour (over ? Pro::lineHi : Pro::line);
-    g.drawEllipse (Rectangle<float> (rBody * 2.0f, rBody * 2.0f).withCentre (c), 1.0f);
-    // pointer
-    const Point<float> a = c.getPointOnCircumference (rBody * 0.25f, angle), b = c.getPointOnCircumference (rBody * 0.92f, angle);
+    const float sh = jmax (2.0f, rBody * 0.12f);
+    const auto body = Rectangle<float> (rBody * 2.0f, rBody * 2.0f).withCentre (c.translated (-sh * 0.5f, -sh * 0.5f));
+    g.setColour (ink);
+    g.fillEllipse (body.translated (sh, sh));
+    g.setColour (over ? Pro::raised.brighter (0.25f) : Pro::raised.brighter (0.12f));
+    g.fillEllipse (body);
+    g.setColour (ink);
+    g.drawEllipse (body, 2.0f);
+    const auto bc = body.getCentre();
+    const Point<float> a = bc.getPointOnCircumference (rBody * 0.2f, angle), b = bc.getPointOnCircumference (rBody * 0.78f, angle);
+    Path ind; ind.startNewSubPath (a); ind.lineTo (b);
     g.setColour (Pro::text);
-    g.drawLine ({ a, b }, 2.0f);
+    g.strokePath (ind, PathStrokeType (jmax (2.5f, rBody * 0.16f), PathStrokeType::curved, PathStrokeType::rounded));
 }
 
 void ProLook::drawButtonBackground (Graphics& g, Button& b, const Colour&, bool over, bool down)
 {
-    auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+    // every button: a rounded block with an ink outline and the brand's hard shadow; pressed, it sinks into it
+    auto r = b.getLocalBounds().toFloat();
     const bool on = b.getToggleState();
-    if ((bool) b.getProperties().getWithDefault ("onBrand", false))
-    {
-        // buttons on the Limón header: Ciruela blocks, Rosa when on, the brand's hard shadow
-        auto body = r.withTrimmedRight (2.0f).withTrimmedBottom (2.0f);
-        if (down) body = body.translated (2.0f, 2.0f);
-        else { g.setColour (Pro::win); g.fillRect (body.translated (2.0f, 2.0f)); }
-        g.setColour (on ? Brand::rosa : (over ? Pro::raised.brighter (0.15f) : Pro::panel));
-        g.fillRect (body);
-        g.setColour (Pro::win);
-        g.drawRect (body, 1.5f);
-        return;
-    }
-    g.setColour (on ? Pro::value.withAlpha (0.14f) : (down ? Pro::line : Pro::raised));
-    g.fillRect (r);
-    g.setColour (on ? Pro::value : (over ? Pro::lineHi : Pro::line));
-    g.drawRect (r, 1.0f);
-    if (! b.isEnabled()) { g.setColour (Pro::win.withAlpha (0.5f)); g.fillRect (r); }
+    const bool brand = (bool) b.getProperties().getWithDefault ("onBrand", false);
+    const float sh = r.getHeight() >= 20.0f ? 3.0f : 2.0f;
+    Colour fill = on ? (brand ? Brand::rosa : Pro::value) : (over ? Brand::rosa : Colour (0xff4a4146));
+    if (brand && ! on) fill = over ? Pro::raised.brighter (0.15f) : Pro::panel;
+    Draw::box (g, r, fill, 2.0f, sh, down);
+    if (! b.isEnabled()) { g.setColour (Pro::win.withAlpha (0.5f)); g.fillRoundedRectangle (r.withTrimmedRight (sh).withTrimmedBottom (sh), 6.0f); }
 }
 
 Font ProLook::getTextButtonFont (TextButton&, int h) { return Fonts::label (jmin (13.0f, (float) h * 0.5f)); }
@@ -120,28 +116,30 @@ void ProLook::drawButtonText (Graphics& g, TextButton& b, bool, bool)
 {
     g.setFont (getTextButtonFont (b, b.getHeight()));
     const bool brand = (bool) b.getProperties().getWithDefault ("onBrand", false);
-    auto col = brand ? (b.getToggleState() ? Pro::win : Brand::leche) : (b.getToggleState() ? Pro::value : Pro::text);
+    auto col = b.getToggleState() || b.isOver() ? Pro::win : (brand ? Brand::leche : Pro::text);
     g.setColour (col.withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.4f));
-    auto r = b.getLocalBounds().reduced (6, 2);
-    if (brand) r = r.withTrimmedRight (2).withTrimmedBottom (2);
+    const int sh = b.getHeight() >= 20 ? 3 : 2;
+    auto r = b.getLocalBounds().withTrimmedRight (sh).withTrimmedBottom (sh).reduced (6, 2);
+    if (b.isDown()) r = r.translated (sh, sh);
     g.drawFittedText (::racoon::i18n::tr (friendlyCase (b.getButtonText())), r, Justification::centred, 1, 0.8f);
 }
 
 void ProLook::drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box)
 {
-    auto r = Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
-    g.setColour (Pro::raised);
-    g.fillRect (r);
-    g.setColour (box.isMouseOver (true) ? Pro::lineHi : Pro::line);
-    g.drawRect (r, 1.0f);
+    auto r = Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (1.0f);
+    const float rad = jmin (6.0f, r.getHeight() * 0.3f);
+    g.setColour (box.isMouseOver (true) ? Pro::raised.brighter (0.25f) : Pro::raised.brighter (0.12f));
+    g.fillRoundedRectangle (r, rad);
+    g.setColour (Draw::outlineInk);
+    g.drawRoundedRectangle (r, rad, 2.0f);
     // chevron
     const float cx = (float) w - 12.0f, cy = (float) h * 0.5f;
     Path p;
     p.startNewSubPath (cx - 4.0f, cy - 2.0f);
     p.lineTo (cx, cy + 2.0f);
     p.lineTo (cx + 4.0f, cy - 2.0f);
-    g.setColour (Pro::textDim);
-    g.strokePath (p, PathStrokeType (1.5f));
+    g.setColour (Pro::value);
+    g.strokePath (p, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
 }
 
 Font ProLook::getComboBoxFont (ComboBox&) { return Fonts::body (13.0f); }
@@ -228,21 +226,34 @@ void caps (Graphics& g, const String& text, Rectangle<float> r, Justification j,
 
 void card (Graphics& g, Rectangle<float> r, const String& title, Colour mark)
 {
+    r = r.withTrimmedRight (4.0f).withTrimmedBottom (4.0f).reduced (1.0f);
+    const float rad = 10.0f;
+    g.setColour (Draw::outlineInk);
+    g.fillRoundedRectangle (r.translated (4.0f, 4.0f), rad);
     g.setColour (Pro::panel);
-    g.fillRect (r);
-    g.setColour (Pro::line);
-    g.drawRect (r, 1.0f);
+    g.fillRoundedRectangle (r, rad);
     // the brand colour of the card: a band along the top and the title as a sticker, like the labels of the brand
-    g.setColour (mark);
-    g.fillRect (r.withHeight (3.0f));
+    {
+        Graphics::ScopedSaveState keep (g);
+        Path clip; clip.addRoundedRectangle (r, rad);
+        g.reduceClipRegion (clip);
+        g.setColour (mark);
+        g.fillRect (r.withHeight (5.0f));
+    }
+    g.setColour (Draw::outlineInk);
+    g.drawRoundedRectangle (r, rad, 2.0f);
     if (title.isNotEmpty())
     {
         const auto f = Fonts::label (10.5f).withExtraKerningFactor (0.09f);
         const auto text = racoon::upper (title);
         const float w = GlyphArrangement::getStringWidth (f, ::racoon::i18n::tr (text)) + 14.0f;
-        auto chip = Rectangle<float> (r.getX() + 10.0f, r.getY() + 9.0f, w, 17.0f);
+        auto chip = Rectangle<float> (r.getX() + 10.0f, r.getY() + 10.0f, w, 18.0f);
+        g.setColour (Draw::outlineInk);
+        g.fillRoundedRectangle (chip.translated (2.0f, 2.0f), 5.0f);
         g.setColour (mark);
-        g.fillRect (chip);
+        g.fillRoundedRectangle (chip, 5.0f);
+        g.setColour (Draw::outlineInk);
+        g.drawRoundedRectangle (chip, 5.0f, 1.5f);
         g.setColour (Pro::win);
         g.setFont (f);
         g.drawText (::racoon::i18n::tr (text), chip, Justification::centred, false);
@@ -252,9 +263,9 @@ void card (Graphics& g, Rectangle<float> r, const String& title, Colour mark)
 void screen (Graphics& g, Rectangle<float> r)
 {
     g.setColour (Pro::screen);
-    g.fillRect (r);
-    g.setColour (Pro::line);
-    g.drawRect (r, 1.0f);
+    g.fillRoundedRectangle (r, 7.0f);
+    g.setColour (Draw::outlineInk);
+    g.drawRoundedRectangle (r.reduced (1.0f), 7.0f, 2.0f);
 }
 
 void meter (Graphics& g, Rectangle<float> r, float db, Colour col, const String& label, bool reduction, float range)
@@ -264,8 +275,8 @@ void meter (Graphics& g, Rectangle<float> r, float db, Colour col, const String&
     auto labArea = r.removeFromBottom (14.0f);
     r.removeFromBottom (4.0f);
     auto bar = r.withSizeKeepingCentre (jmin (10.0f, r.getWidth()), r.getHeight());
-    g.setColour (Pro::raised);
-    g.fillRect (bar);
+    g.setColour (Draw::outlineInk);
+    g.fillRoundedRectangle (bar.expanded (1.5f), 3.0f);
     float frac;
     if (reduction) frac = jlimit (0.0f, 1.0f, -db / range);
     else frac = jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f);
