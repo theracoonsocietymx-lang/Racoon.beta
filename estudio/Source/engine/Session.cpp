@@ -241,6 +241,12 @@ bool Session::openProject (const File& file)
                     for (auto* prm : pi->getParameters())
                         if (prm->getName (64) == "Pattern follows the DAW") prm->setValueNotifyingHost (0.0f);
     }
+    // projects from before: the Jerboa that the block put on the Master (the one with its "Patrón" drawn) stutters and
+    // cuts the song on its own even set to "Directo", the squeals Roberto kept hearing. It stays there, switched off
+    for (auto* p : edit->getMasterPluginList())
+        if (Catalog::animalFor (p->getName()) == "Jerboa")
+            for (auto* ap : p->getAutomatableParameters())
+                if (ap->getParameterName().startsWith (String::fromUTF8 ("Patr")) && ap->getCurve().getNumPoints() > 0) { p->setEnabled (false); break; }
     edit->getUndoManager().clearUndoHistory();
     edit->resetChangedStatus();
     structureChanged();
@@ -2311,6 +2317,10 @@ void Session::buildBlockTemplate (const Genre& g)
         if (sin.contains ("beaver")) np.beaver = "";
         if (sin.contains ("jerboa")) np.jerboa = false;
     }
+    // no Jerboa on the Master: on the Master it stuttered, cut and repeated beats of the song on its own (bars 49 to 64
+    // and 89 to 96 of a deep house song, with its pattern on "Directo"): the incidentals nobody wrote. It is still in
+    // the family for whoever puts it on a channel by hand
+    np.jerboa = false;
     te::AudioTrack* marmot = nullptr, *opossum = nullptr, *otter = nullptr, *beaver = nullptr;
     te::Plugin::Ptr jerboa;
     {

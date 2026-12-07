@@ -829,7 +829,7 @@ int main (int argc, char** argv)
             check (hosted == 9 + nuevos, String (9 + nuevos) + " instrumentos Racoon alojados (Hamster dos veces: Kick y Groove): " + String (hosted));
             bool jerboa = false;
             for (auto* p : e.getMasterPluginList()) jerboa |= p->getName().contains ("Jerboa");
-            check (jerboa, "Jerboa en el Master para las transiciones");
+            check (! jerboa, "el Master sin Jerboa (metía cortes y repeticiones que nadie escribió)");
             bool hedgehog = false;
             for (auto* p : e.getMasterPluginList()) hedgehog |= p->getName().contains ("Hedgehog");
             check (hedgehog, "Hedgehog en el Master");
@@ -941,7 +941,9 @@ int main (int argc, char** argv)
             const bool wantsJerboa = String (g.id) != "ambient" && String (g.id) != "downtempo";
             if (nuevos == 0) wrong << g.id << ": sin Marmot, Opossum, Otter ni Beaver; ";
             if (havePlugins && automated < nuevos) wrong << g.id << ": " << (nuevos - automated) << " de los nuevos sin automatización; ";
-            if (havePlugins && wantsJerboa && jerboaPoints < 12) wrong << g.id << ": Jerboa sin sus transiciones (" << jerboaPoints << " puntos); ";
+            if (jerboaPoints > 0 || ! wantsJerboa) {}
+            for (auto* p : ge.getMasterPluginList())
+                if (Catalog::animalFor (p->getName()) == "Jerboa") wrong << g.id << ": Jerboa en el Master; ";
             const int wantChannels = (std::strlen (g.kick) > 0 ? 11 : 10) + nuevos;    // Kick and Groove apart, when there is a kick
             bool ok = std::abs (s.getBpm() - g.bpm) < 0.01 && channels == wantChannels && full == wantChannels && countNotes (ge) > 150
                             && (drumNotes > 60 || String (g.id) == "ambient") && kitOk && silentChannels == 0;
