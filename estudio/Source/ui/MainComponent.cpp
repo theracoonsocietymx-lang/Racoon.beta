@@ -3,6 +3,7 @@
 #include "SongMaker.h"
 #include "Aleatorio.h"
 #include "engine/CrashLog.h"
+#include "engine/Updater.h"
 #include "Menus.h"
 #include "NoteTools.h"
 #include <map>
@@ -327,6 +328,21 @@ MainComponent::MainComponent (Session& s)
     vs.openClipEditor = [this] (te::Clip* c) { openClipEditor (c); };
     vs.setPianoScale = [this] (int root, bool minor) { pianoRoll.setScale (root, minor); };
     vs.showHint = [this] (const String& t) { transientHint = t; transientUntil = Time::getMillisecondCounter() + 6000; repaint (statusBounds()); };
+    addChildComponent (updateBtn);
+    updateBtn.setColour (TextButton::buttonColourId, Brand::rosa);
+    updateBtn.setColour (TextButton::textColourOffId, Colours::black);
+    updateBtn.onClick = [this] { startUpdate(); };
+    // a few seconds after opening, ask GitHub whether there is a newer Racoon
+    Timer::callAfterDelay (4000, [safe = Component::SafePointer<MainComponent> (this)]
+    {
+        if (safe == nullptr) return;
+        racoon::updater::checkInBackground ([safe] (racoon::updater::Release r)
+        {
+            if (safe == nullptr) return;
+            safe->updateVersion = r.version; safe->updateUrl = r.assetUrl; safe->updateName = r.assetName; safe->updateSize = r.size;
+            safe->offerUpdate();
+        });
+    });
     session.onNoAudioOutput = [this]
     {
         vs.showHint (::racoon::i18n::tr (String::fromUTF8 ("Play no arranca porque Racoon no tiene salida de audio. Elige tu salida (bocinas, audífonos o interfaz) en Audio y MIDI.")));
@@ -643,6 +659,8 @@ void MainComponent::resized()
         dislikeBtn.setBounds (st.removeFromRight (110));
         st.removeFromRight (6);
         likeBtn.setBounds (st.removeFromRight (90));
+        st.removeFromRight (6);
+        updateBtn.setBounds (st.removeFromRight (260));
     }
 
     if (browserVisible) browser.setBounds (r.removeFromLeft (290));
@@ -794,6 +812,7 @@ void MainComponent::paint (Graphics& g)
     g.setFont (Fonts::body (13.0f));
     auto right = r.removeFromRight (360);
     if (likeBtn.isVisible()) r.removeFromRight (220);
+    if (updateBtn.isVisible()) r.removeFromRight (270);
     g.drawFittedText (::racoon::i18n::tr (transient ? transientHint : hint), r, Justification::centredLeft, 1, 0.85f);
 
     auto& dm = session.engine.getDeviceManager();
@@ -1867,5 +1886,44 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
         default: break;
     }
     return m;
+}
+
+// ===================================================================== updates
+void MainComponent::offerUpdate()
+{
+    updateBtn.setButtonText (::racoon::i18n::tr (String::fromUTF8 ("ACTUALIZAR A LA ")) + updateVersion);
+    updateBtn.setEnabled (true);
+    updateBtn.setVisible (true);
+    resized();
+    vs.showHint (::racoon::i18n::tr (String::fromUTF8 ("Hay un Racoon más nuevo. Un clic abajo y se actualiza solo, sin reinstalar.")));
+}
+
+void MainComponent::startUpdate()
+{
+    if (updateUrl.isEmpty()) return;
+    updateBtn.setEnabled (false);
+    updateBtn.setButtonText (::racoon::i18n::tr (String::fromUTF8 ("BAJANDO")) + " 0 %");
+    racoon::updater::Release r;
+    r.version = updateVersion; r.assetUrl = updateUrl; r.assetName = updateName; r.size = updateSize;
+    SafePointer<MainComponent> safe (this);
+    racoon::updater::downloadAndPrepare (r,
+        [safe] (float f)
+        {
+            if (safe != nullptr) safe->updateBtn.setButtonText (::racoon::i18n::tr (String::fromUTF8 ("BAJANDO")) + " " + String (roundToInt (f * 100.0f)) + " %");
+        },
+        [safe] (bool ok, String why)
+        {
+            if (safe == nullptr) return;
+            if (! ok)
+            {
+                safe->offerUpdate();
+                safe->vs.showHint (::racoon::i18n::tr (String::fromUTF8 ("No se pudo actualizar: ")) + why);
+                return;
+            }
+            // Racoon closes (asking to save first) and opens again already updated; if the save is cancelled, the
+            // update waits and goes in whenever Racoon closes
+            safe->updateBtn.setButtonText (::racoon::i18n::tr (String::fromUTF8 ("SE INSTALA AL CERRAR")));
+            JUCEApplication::getInstance()->systemRequestedQuit();
+        });
 }
 }

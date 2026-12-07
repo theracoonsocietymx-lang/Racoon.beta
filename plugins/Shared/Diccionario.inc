@@ -6878,3 +6878,8 @@
 { "Rola de 1 compases (1) hecha con un loop de 1 compás, sin agregarle nada: cada sección solo quita capas.", "A 1-bar song (1) made from a 1-bar loop, with nothing added: each section only takes layers away." },
 { "Tu loop se copia hasta el final y solo se le quitan capas. Intro con acordes y hats, en el verso entran bombo y bajo, la subida los saca sus dos últimos compases y calla una corchea antes del estribillo, el estribillo lleva todo, el puente descansa sin bombo ni bajo y el final saca una capa a la vez hasta que queda un solo sonido.", "Your loop is copied to the end and layers are only taken away. Intro with chords and hats, the kick and bass come in on the verse, the lift takes them out for its last two bars and goes silent for an eighth before the chorus, the chorus has everything, the bridge rests without kick or bass, and the ending removes one layer at a time until a single sound is left." },
 { "Play no arranca porque Racoon no tiene salida de audio. Elige tu salida (bocinas, audífonos o interfaz) en Audio y MIDI.", "Play does not start because Racoon has no audio output. Pick your output (speakers, headphones or interface) in Audio and MIDI." },
+{ "ACTUALIZAR A LA ", "UPDATE TO " },
+{ "Hay un Racoon más nuevo. Un clic abajo y se actualiza solo, sin reinstalar.", "There is a newer Racoon. One click below and it updates itself, no reinstalling." },
+{ "BAJANDO", "DOWNLOADING" },
+{ "No se pudo actualizar: ", "Could not update: " },
+{ "SE INSTALA AL CERRAR", "INSTALLS ON CLOSE" },

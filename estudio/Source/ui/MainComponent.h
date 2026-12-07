@@ -163,6 +163,12 @@ private:
 public:
     // Aleatoria que aprende tu gusto: on the status bar after the sounds of a song were chosen
     juce::TextButton likeBtn, dislikeBtn;
+    // a newer Racoon on GitHub: the button at the bottom downloads it and Racoon updates itself when it closes
+    juce::TextButton updateBtn;
+    juce::String updateVersion, updateUrl, updateName;
+    juce::int64 updateSize = 0;
+    void offerUpdate();
+    void startUpdate();
 private:
     void updateTasteButtons();
     juce::uint32 transientUntil = 0;

@@ -2,6 +2,7 @@
 // Run with RACOON_PLUGIN_PATH pointing at folders that contain "Racoon Badger.vst3" / "Racoon Hamster.vst3".
 #include "../Source/engine/SamplePreview.h"
 #include "engine/I18n.h"
+#include "engine/Updater.h"
 #include "engine/Genres.h"
 #include "engine/Arranger.h"
 #include "engine/AudioTools.h"
@@ -1298,6 +1299,27 @@ int main (int argc, char** argv)
         }
 
         // ------------------------------------------------ Crear la rola completa: the loop is the song, only subtract
+        // ------------------------------------------------ the updater: which version is newer, which file is for this computer
+        std::cout << "actualizaciones" << std::endl;
+        {
+            using namespace racoon::updater;
+            check (isNewer ("1.10.0", "1.9.3") && isNewer ("v1.2", "1.1.9") && ! isNewer ("1.2.0", "1.2") && ! isNewer ("1.0.0", "1.0.1"),
+                   "versiones: 1.10.0 va después de 1.9.3, v1.2 después de 1.1.9");
+            const String json = R"({"tag_name":"v1.3.0","draft":false,"prerelease":false,"assets":[
+                {"name":"Racoon-1.3.0-Windows.exe","browser_download_url":"https://x/win.exe","size":5000000},
+                {"name":"Racoon-1.3.dmg","browser_download_url":"https://x/mac.dmg","size":6000000}]})";
+            auto r = parseLatest (json);
+           #if JUCE_WINDOWS
+            const bool fileOk = r.assetUrl == "https://x/win.exe";
+           #else
+            const bool fileOk = r.assetUrl == "https://x/mac.dmg";
+           #endif
+            check (r.version == "1.3.0" && fileOk && isNewer (r.version, currentVersion()),
+                   "la última versión de GitHub: " + r.version + ", " + r.assetName + " (esta es la " + currentVersion() + ")");
+            check (parseLatest (R"({"tag_name":"v9.0.0","prerelease":true,"assets":[{"name":"a.dmg","browser_download_url":"u"}]})").version.isEmpty(),
+                   "una versión de prueba (prerelease) no se ofrece");
+        }
+
         std::cout << "rola completa (quitar capas)" << std::endl;
         {
             using namespace racoon::arranger;

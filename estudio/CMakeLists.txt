@@ -6,7 +6,14 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
 endif()
 
-project(RACOON VERSION 1.0.0 LANGUAGES C CXX)
+# the version: GitHub passes the tag (v1.2.0 -> RACOON_VERSION=1.2.0) so the app knows which one it is and can
+# update itself when a newer one is published; a build by hand is 1.0.0
+if(DEFINED ENV{RACOON_VERSION} AND NOT "$ENV{RACOON_VERSION}" STREQUAL "")
+    set(RACOON_VER "$ENV{RACOON_VERSION}")
+else()
+    set(RACOON_VER 1.0.0)
+endif()
+project(RACOON VERSION ${RACOON_VER} LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

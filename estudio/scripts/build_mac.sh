@@ -74,7 +74,7 @@ else
   echo "-> No encontre plugins de la familia compilados: Racoon los usara si los instalas con sus propios .dmg"
 fi
 
-VERSION="$(grep -m1 -Eo 'project\(RACOON VERSION [0-9.]+' "$ROOT/CMakeLists.txt" | awk '{print $3}')"
+VERSION="${RACOON_VERSION:-$(grep -m1 -Eo 'set\(RACOON_VER [0-9.]+' "$ROOT/CMakeLists.txt" | awk '{print $2}')}"
 VERSION="${VERSION%.0}"
 if [ -z "$RACOON_MUESTRAS_DIR" ]; then
   # la completa si ya se armo en esta Mac; si no, la del paquete
