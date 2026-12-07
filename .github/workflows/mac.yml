@@ -13,6 +13,11 @@ name: Racoon para Mac
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión a publicar en Releases (1.2.0); vacío solo compila"
+        required: false
+        default: ""
   push:
     tags: [ "v*" ]
   pull_request:
@@ -39,10 +44,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: La versión de la etiqueta (v1.2.0 es 1.2.0), para que la app sepa cuál es y se actualice sola
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: La versión (la etiqueta v1.2.0 o la que se pide a mano), para que la app sepa cuál es y se actualice sola
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
         shell: bash
-        run: echo "RACOON_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        env:
+          PEDIDA: ${{ inputs.version }}
+        run: |
+          V="${PEDIDA#v}"; [ -z "$V" ] && V="${GITHUB_REF_NAME#v}"
+          echo "RACOON_VERSION=$V" >> "$GITHUB_ENV"
+          echo "RACOON_TAG=v$V" >> "$GITHUB_ENV"
 
       - name: Certificado de Apple
         if: env.HAY_FIRMA == 'true'
@@ -89,12 +99,12 @@ jobs:
           compression-level: 0
 
       - name: Subir a Releases
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # the Windows workflow may be creating the same release at the same moment: try twice
           for i in 1 2; do
-            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --latest --title "Racoon $GITHUB_REF_NAME" --notes "Racoon para Mac y Windows. Gratis." || sleep 30
+            gh release view "$RACOON_TAG" >/dev/null 2>&1 || gh release create "$RACOON_TAG" --target "$GITHUB_SHA" --latest --title "Racoon $RACOON_TAG" --notes "Racoon para Mac y Windows. Gratis." || sleep 30
           done
-          gh release upload "$GITHUB_REF_NAME" estudio/dist/*.dmg --clobber
+          gh release upload "$RACOON_TAG" estudio/dist/*.dmg --clobber
