@@ -350,6 +350,134 @@ int main (int argc, char** argv)
         std::cout << "playing " << (int) s.getTransport().isPlaying() << " pos " << s.getTransport().getPosition().inSeconds() << std::endl;
         return 0;
     }
+    // RACOON_INCIDENTALES=house,trap: the song of each genre, channel by channel: every hit that sounds where that
+    // channel has no note (an incidental nobody wrote), and what Jerboa on the Master changes, bar by bar
+    if (auto ids = SystemStats::getEnvironmentVariable ("RACOON_INCIDENTALES", {}); ids.isNotEmpty())
+    {
+        using namespace racoon::arranger;
+        Session s (engine, uiB);
+        File dir (SystemStats::getEnvironmentVariable ("RACOON_DEMOS_DIR", File::getCurrentWorkingDirectory().getChildFile ("incidentales").getFullPathName()));
+        for (auto& id : StringArray::fromTokens (ids, ",", ""))
+        {
+            const Genre* g = nullptr;
+            for (auto& x : genres()) if (String (x.id) == id) g = &x;
+            if (g == nullptr) continue;
+            s.newProject (true, false, g);
+            MessageManager::getInstance()->runDispatchLoopUntil (300);
+            auto& ae = s.getEdit();
+            Array<te::AudioTrack*> tracks;
+            for (auto* t : te::getAudioTracks (ae)) if (kindOf (*t) != TrackKind::returnBus) tracks.add (t);
+            Options ro;
+            ro.totalBars = familiaDe (s) == Familia::cancion ? 96 : 136;
+            auto r = build (s, tracks, 0.0, 64.0, ro);
+            MessageManager::getInstance()->runDispatchLoopUntil (300);
+            const double spb = 60.0 / s.getBpm(), secPerBar = 4.0 * spb;
+            auto where = [&] (double sec)
+            {
+                const double bar = sec / secPerBar;
+                for (auto& x : r.sections)
+                    if (bar >= x.startBar && bar < x.startBar + x.bars)
+                        return x.name + " c" + String ((int) bar - x.startBar + 1) + "." + String ((int) ((bar - (int) bar) * 4.0) + 1);
+                return String ("fuera");
+            };
+            std::cout << "==== " << id << " (" << s.getBpm() << " BPM): " << r.message << std::endl;
+            auto gdir = dir.getChildFile (id);
+            gdir.deleteRecursively();
+            gdir.createDirectory();
+            ExportOptions o;
+            o.sampleRate = 44100.0; o.bitDepth = 24; o.tailSeconds = 1.0; o.stems = true; o.drumsBySound = false;
+            o.destination = gdir;
+            Array<File> stems;
+            s.exportStems (o, &stems);
+            for (auto* t : tracks)
+            {
+                File f;
+                for (auto& x : stems) if (x.getFileNameWithoutExtension().endsWith (t->getName())) f = x;
+                AudioBuffer<float> buf; double sr = 44100.0;
+                if (! f.existsAsFile() || ! racoon::audio::readFile (engine, f, buf, sr)) continue;
+                // the note starts this channel has (what is visible of each clip)
+                std::vector<double> starts;
+                bool midi = false;
+                for (auto* c : t->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        midi = true;
+                        for (auto* nt : mc->getSequence().getNotes())
+                        {
+                            const double at = nt->getStartBeat().inBeats() + mc->getContentStartBeat().inBeats();
+                            if (at < mc->getStartBeat().inBeats() - 1.0e-6 || at >= mc->getEndBeat().inBeats() - 1.0e-6) continue;
+                            starts.push_back (ae.tempoSequence.toTime (te::BeatPosition::fromBeats (at)).inSeconds());
+                        }
+                    }
+                if (! midi) continue;
+                std::sort (starts.begin(), starts.end());
+                // 5 ms frames; a hit is a jump of 15 dB over the last 60 ms, louder than -40 dBFS
+                const int fr = (int) (sr * 0.005);
+                const int nf = buf.getNumSamples() / fr;
+                std::vector<float> e ((size_t) nf);
+                for (int k = 0; k < nf; ++k)
+                {
+                    float m = 0.0f;
+                    for (int c = 0; c < buf.getNumChannels(); ++c) m = jmax (m, buf.getMagnitude (c, k * fr, fr));
+                    e[(size_t) k] = Decibels::gainToDecibels (m, -120.0f);
+                }
+                StringArray odd;
+                int hits = 0;
+                double lastHit = -1.0;
+                for (int k = 12; k < nf; ++k)
+                {
+                    float before = -120.0f;
+                    for (int j = k - 12; j < k; ++j) before = jmax (before, e[(size_t) j]);
+                    if (e[(size_t) k] < -40.0f || e[(size_t) k] - before < 15.0f) continue;
+                    const double tsec = k * 0.005;
+                    if (tsec - lastHit < 0.06) continue;
+                    lastHit = tsec;
+                    ++hits;
+                    auto it = std::lower_bound (starts.begin(), starts.end(), tsec - 0.04);
+                    const bool explained = it != starts.end() && *it <= tsec + 0.01;
+                    if (! explained) odd.add (where (tsec) + " (" + String (e[(size_t) k], 0) + " dB)");
+                }
+                std::cout << "  " << t->getName().paddedRight (' ', 28) << hits << " golpes, " << odd.size() << " sin nota";
+                if (! odd.isEmpty()) std::cout << ": " << odd.joinIntoString (", ").substring (0, 600);
+                std::cout << std::endl;
+            }
+            // Jerboa on the Master: the song with and without it, bar by bar
+            te::Plugin* jerboa = nullptr;
+            for (auto* p : ae.getMasterPluginList()) if (p->getName().contains ("Jerboa")) jerboa = p;
+            if (jerboa != nullptr)
+            {
+                ExportOptions m; m.sampleRate = 44100.0; m.bitDepth = 24; m.tailSeconds = 0.5;
+                m.destination = gdir.getChildFile ("con-jerboa.wav");
+                s.exportMix (m);
+                jerboa->setEnabled (false);
+                m.destination = gdir.getChildFile ("sin-jerboa.wav");
+                s.exportMix (m);
+                jerboa->setEnabled (true);
+                AudioBuffer<float> a, b; double sr = 44100.0;
+                if (racoon::audio::readFile (engine, gdir.getChildFile ("con-jerboa.wav"), a, sr) && racoon::audio::readFile (engine, gdir.getChildFile ("sin-jerboa.wav"), b, sr))
+                {
+                    StringArray changed;
+                    const int n = jmin (a.getNumSamples(), b.getNumSamples());
+                    const int beatLen = (int) (spb * sr);
+                    for (int x = 0; x + beatLen <= n; x += beatLen)
+                    {
+                        double num = 0, den = 0;
+                        for (int c = 0; c < jmin (a.getNumChannels(), b.getNumChannels()); ++c)
+                        {
+                            auto* pa = a.getReadPointer (c, x); auto* pb = b.getReadPointer (c, x);
+                            for (int i = 0; i < beatLen; ++i) { const double d = pa[i] - pb[i]; num += d * d; den += (double) pb[i] * pb[i]; }
+                        }
+                        const double db = 10.0 * std::log10 ((num + 1e-12) / (den + 1e-12));
+                        if (db > -20.0) changed.add (where (x / sr) + " (" + String (db, 0) + " dB)");
+                    }
+                    std::cout << "  Jerboa en el Master cambia " << changed.size() << " tiempos";
+                    if (! changed.isEmpty()) std::cout << ": " << changed.joinIntoString (", ").substring (0, 600);
+                    std::cout << std::endl;
+                }
+            }
+        }
+        return 0;
+    }
     // RACOON_DEMOS=house,trap: for each genre a new block and the song made from the whole block, both exported to
     // RACOON_DEMOS_DIR (block.wav and rola.wav), with how long the block took and where each fader ended
     if (auto ids = SystemStats::getEnvironmentVariable ("RACOON_DEMOS", {}); ids.isNotEmpty())
