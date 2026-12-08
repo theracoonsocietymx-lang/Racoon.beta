@@ -1638,6 +1638,27 @@ int main (int argc, char** argv)
                 auto rr = build (s, loopTracks, 0.0, 64.0, ro);
                 MessageManager::getInstance()->runDispatchLoopUntil (300);
                 const int songBars = rr.sections.back().startBar + rr.sections.back().bars;
+                {
+                    // the effects of the genre only where a section changes: each one starts on a section or ends on one
+                    int fxClips = 0, misplaced = 0, hits = 0, risers = 0;
+                    if (rr.fxTrack != nullptr)
+                        for (auto* c : rr.fxTrack->getClips())
+                        {
+                            const double a = c->getStartBeat().inBeats(), e = c->getEndBeat().inBeats();
+                            bool ok = false;
+                            for (auto& sec : rr.sections)
+                                ok = ok || std::abs (a - sec.startBar * 4.0) < 0.01 || std::abs (e - sec.startBar * 4.0) < 0.01;
+                            ++fxClips;
+                            misplaced += ok ? 0 : 1;
+                            hits += c->getName() == "Impacto" ? 1 : 0;
+                            risers += c->getName() == "Riser" ? 1 : 0;
+                        }
+                    int bigs = 0;
+                    for (auto& sec : rr.sections) bigs += sec.part == Part::chorus ? 1 : 0;
+                    check (fxClips > 0 && misplaced == 0 && hits == bigs && risers == bigs,
+                           "transiciones de samples: " + String (fxClips) + " en el canal, " + String (hits) + " impactos y " + String (risers)
+                           + " risers para " + String (bigs) + " estribillos, " + String (misplaced) + " fuera de un cambio de sección");
+                }
                 // per bar: how many melodic and harmonic channels sound at once, and whether the kick holds
                 int worst = 0, kickHoles = 0, loose = 0;
                 String worstAt;

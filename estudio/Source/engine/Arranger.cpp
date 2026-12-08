@@ -2,6 +2,8 @@
 #include "PluginCatalog.h"
 #include "AudioTools.h"
 #include "../ui/Aleatorio.h"
+#include "SoundLibrary.h"
+#include "Genres.h"
 
 using namespace juce;
 
@@ -1529,6 +1531,171 @@ static Result buildFiesta (Session& s, const Array<te::AudioTrack*>& selected, d
     return res;
 }
 
+// ============================================================================== Forma::rola: the effects of the genre
+// Racoon writes, for every genre, its risers, rollers, reverses, impacts, sub drops and incidentals (Efectos por
+// género, in the user's music folder). The song takes them from there, on its own channel, only where a section
+// changes: never in the middle of a verso.
+namespace
+{
+struct FxBank
+{
+    std::map<String, Array<File>> kinds;     // "Risers", "Impactos"... -> its files, in name order
+    const Array<File>* get (const char* k) const
+    {
+        auto it = kinds.find (String::fromUTF8 (k));
+        return it == kinds.end() || it->second.isEmpty() ? nullptr : &it->second;
+    }
+};
+
+FxBank genreFx (Session& s)
+{
+    FxBank bank;
+    const auto* g = findGenre (s.getEdit().state.getProperty ("racoonGenre").toString());
+    if (g == nullptr) g = &defaultGenre();
+    const auto dir = library::effectsFolder().getChildFile (File::createLegalFileName (String::fromUTF8 (g->name)));
+    for (const char* k : { "Risers", "Downlifters", "Rollers", "Reverse", "Sweeps", "Impactos", "Sub drops", "Incidentales" })
+    {
+        auto files = dir.getChildFile (String::fromUTF8 (k)).findChildFiles (File::findFiles, false, "*.flac;*.wav;*.aif;*.aiff");
+        files.sort();
+        if (! files.isEmpty()) bank.kinds[String::fromUTF8 (k)] = files;
+    }
+    return bank;
+}
+
+double secondsOf (const File& f)
+{
+    AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+    return r != nullptr && r->sampleRate > 0.0 ? (double) r->lengthInSamples / r->sampleRate : 0.0;
+}
+
+// the longest file that fits in the wanted length (or, when none fits, the shortest)
+File closestTo (const Array<File>& files, double wantSecs)
+{
+    File fit, shortest;
+    double fitLen = -1.0, shortLen = 1.0e9;
+    for (auto& f : files)
+    {
+        const double l = secondsOf (f);
+        if (l <= 0.0) continue;
+        if (l <= wantSecs + 0.05 && l > fitLen) { fit = f; fitLen = l; }
+        if (l < shortLen) { shortest = f; shortLen = l; }
+    }
+    return fit.existsAsFile() ? fit : shortest;
+}
+
+void songTransitions (Session& s, const std::vector<Section>& sections, double startBeat, double songEnd, Result& res)
+{
+    auto& edit = s.getEdit();
+    auto& ts = edit.tempoSequence;
+    auto* um = &edit.getUndoManager();
+    te::AudioTrack* fx = nullptr;
+    for (auto* t : te::getAudioTracks (edit)) if ((bool) t->state.getProperty (fxTrackProp)) { fx = t; break; }
+    if (fx == nullptr)
+    {
+        fx = s.addAudioTrack (String::fromUTF8 ("Transiciones"));
+        if (fx == nullptr) return;
+        fx->state.setProperty (fxTrackProp, true, um);
+        fx->setColour (Colour (0xff8a8f98));
+        if (auto* v = fx->getVolumePlugin()) v->setVolumeDb (-7.0f);
+    }
+    s.deleteRange ({ fx }, startBeat, songEnd);
+
+    const auto bank = genreFx (s);
+    const double secPerBeat = 60.0 / jmax (1.0, s.getBpm());
+    const auto own = s.audioFolder().getChildFile ("Transiciones");
+    own.createDirectory();
+
+    // at = the beat where it starts; endsAt = true puts the end of the sound there (risers, reverses, rollers)
+    auto place = [&] (const File& f, double beat, double maxBeats, bool endsAt, const String& name)
+    {
+        if (! f.existsAsFile() || maxBeats <= 0.0) return;
+        double len = secondsOf (f) / secPerBeat;
+        if (len <= 0.0) return;
+        len = jmin (len, maxBeats);
+        const double a = endsAt ? beat - len : beat;
+        if (a < -1.0e-6) return;
+        if (auto* c = s.addAudioFile (*fx, f, ts.toTime (te::BeatPosition::fromBeats (startBeat + a))))
+        {
+            c->setName (name);
+            const double full = ts.toBeats (c->getPosition().getEnd()).inBeats() - startBeat - a;
+            if (full > len + 1.0e-3)
+            {
+                // a riser longer than the space: its first part goes, the top stays on the one
+                c->setEnd (ts.toTime (te::BeatPosition::fromBeats (startBeat + a + len)), true);
+                if (endsAt)
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
+                        w->setOffset (te::TimeDuration::fromSeconds ((full - len) * secPerBeat));
+            }
+        }
+    };
+    auto pick = [&] (const char* kind, int n) -> File
+    {
+        if (auto* l = bank.get (kind)) return (*l)[n % l->size()];
+        return {};
+    };
+
+    int chorus = 0, placed = 0;
+    for (size_t si = 0; si < sections.size(); ++si)
+    {
+        const auto& sec = sections[si];
+        const double s0 = sec.startBar * bpb;
+        const bool big = sec.part == Part::chorus || sec.part == Part::drop || sec.part == Part::drop2;
+        const auto* prev = si > 0 ? &sections[si - 1] : nullptr;
+
+        if (big && prev != nullptr)
+        {
+            // the way up: a riser over the subida (or the last 4 bars before it), its top on the one
+            const int upBars = prev->part == Part::lift || prev->part == Part::build || prev->part == Part::build2 ? jmin (8, prev->bars) : jmin (4, prev->bars);
+            File up;
+            if (auto* l = bank.get ("Risers")) up = closestTo (*l, upBars * bpb * secPerBeat);
+            if (! up.existsAsFile()) up = riser (own, upBars * bpb * secPerBeat);
+            place (up, s0, upBars * bpb, true, "Riser");
+            // the last two bars of a subida (where the kick rests): a roller of the genre
+            if (prev->part == Part::lift || prev->part == Part::build || prev->part == Part::build2)
+                if (auto* l = bank.get ("Rollers"))
+                    place (closestTo (*l, 2.0 * bpb * secPerBeat), s0, 2.0 * bpb, true, "Roller");
+            ++placed;
+        }
+        if (big)
+        {
+            // on the one: the impact (or the sub drop), and from the second estribillo on, the genre's incidental
+            File hit = pick ("Impactos", chorus);
+            if (! hit.existsAsFile()) hit = pick ("Sub drops", chorus);
+            if (! hit.existsAsFile()) hit = impact (own);
+            place (hit, s0, 2.0 * bpb, false, "Impacto");
+            if (chorus > 0 || prev == nullptr || prev->part != Part::intro)
+                place (pick ("Incidentales", chorus), s0, 2.0 * bpb, false, "Incidental");
+            ++chorus;
+            ++placed;
+        }
+        // into the first verso, the puente and the final: one bar of reverse (or a sweep), ending on the one
+        if (prev != nullptr && (sec.part == Part::verse && prev->part == Part::intro))
+        {
+            File rev = pick ("Reverse", 0);
+            if (! rev.existsAsFile()) rev = pick ("Sweeps", 0);
+            if (! rev.existsAsFile()) rev = reverseCymbal (own, bpb * secPerBeat);
+            place (rev, s0, bpb, true, String::fromUTF8 ("Platillo al revés"));
+            ++placed;
+        }
+        // the way down: a downlifter where the energy leaves (the puente, the final, the outro)
+        if (prev != nullptr && (sec.part == Part::bridge || sec.part == Part::ending || sec.part == Part::outro || sec.part == Part::breakdown))
+        {
+            File down = pick ("Downlifters", 0);
+            if (! down.existsAsFile()) down = downlifter (own, 2.0 * bpb * secPerBeat);
+            place (down, s0, 2.0 * bpb, false, "Bajada");
+            ++placed;
+        }
+    }
+    res.fxTrack = fx;
+    if (placed > 0)
+        res.found.add (String::fromUTF8 ("Transiciones: ") + String (placed) + String::fromUTF8 (bank.kinds.empty()
+            ? " cambios de sección con risers, impactos y bajadas hechos por Racoon"
+            : " cambios de sección con los efectos del género (risers, rollers, impactos, incidentales)"));
+}
+}
+
 // ============================================================================== Forma::rola: one instrument per job
 namespace
 {
@@ -1963,6 +2130,9 @@ static Result buildRola (Session& s, const Array<te::AudioTrack*>& selected, dou
             b = e;
         }
     }
+
+    // the effects of the genre where a section changes (risers, rollers, impactos, incidentales)
+    if (o.transitions) songTransitions (s, sections, startBeat, songEnd, res);
 
     // a marker on the ruler at the start of every section
     {
