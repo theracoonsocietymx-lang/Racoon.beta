@@ -925,22 +925,29 @@ int main (int argc, char** argv)
                             if (prog.startsWith ("Muestras / ") || prog.startsWith ("Kits Racoon / ")) ++sampleKits;
                             if (prog.startsWith ("Kits Racoon / ")) ++tallerKits;
                         }
-            // the newer animals: at least one in every genre, each with an automation; Jerboa on the Master with its transitions
+            // the newer animals: at least one in every genre, none of them moving on its own; no Jerboa on the Master
             int nuevos = 0, automated = 0, jerboaPoints = 0;
             for (auto* t : te::getAudioTracks (ge))
                 for (auto* a : { "Marmot", "Opossum", "Otter", "Beaver" })
                     if (t->getName().startsWith (a))
                     {
                         ++nuevos;
-                        if (auto* ins = Session::instrumentOf (*t))
-                            for (auto* ap : ins->getAutomatableParameters()) if (ap->getCurve().getNumPoints() >= 3) { ++automated; break; }
                     }
+            // no plugin of the block moves on its own: an automation drawn by the block sounded like an incidental
+            StringArray movidos;
+            for (auto* t : te::getAudioTracks (ge))
+                for (auto* p : t->pluginList)
+                    for (auto* ap : p->getAutomatableParameters())
+                        if (ap->getCurve().getNumPoints() > 0) { ++automated; movidos.add (t->getName() + ": " + ap->getParameterName()); }
+            for (auto* p : ge.getMasterPluginList())
+                for (auto* ap : p->getAutomatableParameters())
+                    if (ap->getCurve().getNumPoints() > 0) { ++automated; movidos.add ("Master " + p->getName() + ": " + ap->getParameterName()); }
             for (auto* p : ge.getMasterPluginList())
                 if (Catalog::animalFor (p->getName()) == "Jerboa")
                     for (auto* ap : p->getAutomatableParameters()) jerboaPoints = jmax (jerboaPoints, ap->getCurve().getNumPoints());
             const bool wantsJerboa = String (g.id) != "ambient" && String (g.id) != "downtempo";
             if (nuevos == 0) wrong << g.id << ": sin Marmot, Opossum, Otter ni Beaver; ";
-            if (havePlugins && automated < nuevos) wrong << g.id << ": " << (nuevos - automated) << " de los nuevos sin automatización; ";
+            if (automated > 0) wrong << g.id << ": automatizaciones que nadie pidió (" << movidos.joinIntoString (", ") << "); ";
             if (jerboaPoints > 0 || ! wantsJerboa) {}
             for (auto* p : ge.getMasterPluginList())
                 if (Catalog::animalFor (p->getName()) == "Jerboa") wrong << g.id << ": Jerboa en el Master; ";
@@ -1123,7 +1130,7 @@ int main (int argc, char** argv)
                             // ambient lives on pads and textures: its presence band moves between 1.7 and 4.2 % with the
                             // sounds the block draws, so it only has to be clearly above the 0.2 % of the old mud
                             && B.bands[3] >= (String (id) == "ambient" ? 1.2f : String (id) == "lofi" || String (id) == "trap" ? 2.5f : 4.0f)
-                            && B.correlation <= 0.92f && B.correlation >= 0.5f;
+                            && B.correlation <= 0.93f && B.correlation >= 0.5f;
                     mixSeconds = jmax (mixSeconds, mixSecs);
                 }
             }

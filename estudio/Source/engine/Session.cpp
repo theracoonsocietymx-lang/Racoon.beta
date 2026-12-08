@@ -241,6 +241,20 @@ bool Session::openProject (const File& file)
                     for (auto* prm : pi->getParameters())
                         if (prm->getName (64) == "Pattern follows the DAW") prm->setValueNotifyingHost (0.0f);
     }
+    // projects from before: the movements the block drew on Marmot, Opossum, Otter and Beaver (filter, bite,
+    // darkness, A to B) go away, they sounded like incidentals in the intro and the verse
+    for (auto* t : te::getAudioTracks (*edit))
+        if (auto* ip = instrumentOf (*t))
+        {
+            const auto animal = Catalog::animalFor (ip->getName());
+            if (animal != "Marmot" && animal != "Opossum" && animal != "Otter" && animal != "Beaver") continue;
+            for (auto* ap : ip->getAutomatableParameters())
+            {
+                const auto n = ap->getParameterName();
+                if (n == "Corte" || n == "Mordida" || n == "Oscuridad" || n == String::fromUTF8 ("Presión del arco") || n == String::fromUTF8 ("Mezcla A ↔ B"))
+                    ap->getCurve().clear();
+            }
+        }
     // projects from before: the Jerboa that the block put on the Master (the one with its "Patrón" drawn) stutters and
     // cuts the song on its own even set to "Directo", the squeals Roberto kept hearing. It stays there, switched off
     for (auto* p : edit->getMasterPluginList())
@@ -2440,19 +2454,10 @@ void Session::buildBlockTemplate (const Genre& g)
                 curve.addPoint (edit->tempoSequence.toTime (bp (beat)), vr.getStart() + norm * (vr.getEnd() - vr.getStart()), 0.0f);
             }
         };
-        auto inst = [] (te::AudioTrack* t) -> te::Plugin* { return t != nullptr ? instrumentOf (*t) : nullptr; };
-        // Marmot: the filter breathes in the break and opens across the last phrase, shut again on the next one
-        automate (inst (marmot), "Corte", { { 0.0, 600.0f }, { 39.98, 600.0f }, { 40.0, 350.0f }, { 48.0, 700.0f }, { 63.9, 2200.0f }, { 64.0, 600.0f } });
-        // Opossum: the growl bites harder to the end; the metal opens; the bells darken back after the break
-        if (String (np.opossum) == "growl") automate (inst (opossum), "Mordida", { { 0.0, 90.0f }, { 48.0, 90.0f }, { 63.9, 170.0f }, { 64.0, 90.0f } });
-        else if (String (np.opossum) == "metal") automate (inst (opossum), "Corte", { { 0.0, 700.0f }, { 16.0, 700.0f }, { 31.9, 1200.0f }, { 48.0, 800.0f }, { 63.9, 1800.0f }, { 64.0, 700.0f } });
-        else automate (inst (opossum), "Mordida", { { 0.0, 45.0f }, { 32.0, 45.0f }, { 46.0, 80.0f }, { 48.0, 50.0f }, { 64.0, 45.0f } });
-        // Otter: a little brighter through the second phrase and the break, darker under the drop
-        if (String (np.otter) == "frotada") automate (inst (otter), String::fromUTF8 ("Presión del arco"), { { 0.0, 35.0f }, { 32.0, 65.0f }, { 64.0, 35.0f } });
-        else automate (inst (otter), "Oscuridad", { { 0.0, 60.0f }, { 16.0, 60.0f }, { 44.0, 38.0f }, { 47.9, 38.0f }, { 48.0, 58.0f }, { 64.0, 60.0f } });
-        // Beaver: from sound A to sound B across the break (and across the intro for a texture)
-        if (String (np.beaver) == "pad") automate (inst (beaver), String::fromUTF8 ("Mezcla A ↔ B"), { { 0.0, 0.0f }, { 32.0, 0.0f }, { 47.9, 100.0f }, { 48.0, 40.0f }, { 64.0, 40.0f } });
-        else automate (inst (beaver), String::fromUTF8 ("Mezcla A ↔ B"), { { 0.0, 0.0f }, { 15.9, 100.0f }, { 16.0, 0.0f }, { 32.0, 0.0f }, { 47.9, 100.0f }, { 48.0, 30.0f }, { 64.0, 30.0f } });
+        // no automation on Marmot, Opossum, Otter or Beaver: the filter of Marmot opening and slamming shut, the bite of
+        // Opossum, the darkness of Otter and Beaver jumping from sound A to sound B landed in bars 1 to 16, the intro and
+        // the verse of the song, and sounded like incidentals nobody wrote. Each one plays with its preset as it is
+        ignoreUnused (automate);
 
         // ---- Jerboa on the Master (before Hedgehog): straight through
         if (np.jerboa)
