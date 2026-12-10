@@ -71,9 +71,18 @@ FamilyInstallResult installBundledFamilyPlugins (const File& appBundle, const Fi
         if (dest.isDirectory() && fingerprint (dest) == fingerprint (bundle)) continue;   // already up to date
 
         res.attempted = true;
-        if (! destDir.createDirectory()) { res.error = "No se pudo crear " + destDir.getFullPathName(); return res; }
-        if (dest.exists() && ! dest.deleteRecursively()) { res.error = "No se pudo reemplazar " + dest.getFullPathName(); return res; }
-        if (! copyBundle (bundle, dest)) { res.error = "No se pudo copiar " + bundle.getFileName(); return res; }
+        // one plugin that cannot be replaced does not leave the other fifteen old: it moves aside and the rest go on
+        auto fail = [&res] (const String& why) { res.error << (res.error.isEmpty() ? "" : "\n") << why; };
+        if (! destDir.createDirectory()) { fail ("No se pudo crear " + destDir.getFullPathName()); continue; }
+        if (dest.exists() && ! dest.deleteRecursively())
+        {
+            // outside VST3 and Components, so no host finds the old copy and loads it instead of the new one
+            const auto oldDir = lib.getChildFile ("Racoon viejos").getChildFile (destDir.getFileName());
+            oldDir.createDirectory();
+            const auto aside = oldDir.getNonexistentChildFile (bundle.getFileNameWithoutExtension(), bundle.getFileExtension(), false);
+            if (! dest.moveFileTo (aside)) { fail ("No se pudo reemplazar " + dest.getFullPathName()); continue; }
+        }
+        if (! copyBundle (bundle, dest)) { fail ("No se pudo copiar " + bundle.getFileName()); continue; }
        #if JUCE_MAC
         run ({ "/usr/bin/xattr", "-dr", "com.apple.quarantine", dest.getFullPathName() });
        #endif
@@ -96,7 +105,7 @@ FamilyInstallResult installBundledFamilyPlugins (const File& appBundle, const Fi
    #if JUCE_MAC
     if (anyAU) run ({ "/usr/bin/killall", "-9", "AudioComponentRegistrar" }, 5000);   // refresh the AU cache
    #endif
-    res.ok = res.attempted;
+    res.ok = res.attempted && res.error.isEmpty();
     return res;
 }
 
