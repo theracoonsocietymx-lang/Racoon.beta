@@ -655,6 +655,13 @@ SequencerDock::SequencerDock (RacoonProcessor& p, const StringArray& s)
     randomButton.setTooltip ("Una secuencia nueva al azar, en tono y a la medida de este plugin. Otra vez: otra distinta. Deshacer la quita."_u);
     randomButton.setColour (TextButton::buttonColourId, Brand::limon);
     randomButton.onClick = [this] { generateRandom(); };
+    for (auto& l : secuencias::todos()) generoBox.addItem (String::fromUTF8 (l.nombre), generoBox.getNumItems() + 1);
+    generoBox.setTextWhenNothingSelected (String::fromUTF8 ("Género"));
+    secBox.setTextWhenNothingSelected ("Secuencia");
+    secBox.setTextWhenNoChoicesAvailable ("Sin secuencias");
+    generoBox.onChange = [this] { generoPropio = true; fillSecuencias(); };
+    secBox.onChange = [this] { if (secBox.getSelectedId() > 0) generateRandom (0, secBox.getSelectedId() - 1); };
+    fillSecuencias();
     demoSource.setButtonText ("Sonido de ejemplo");
     demoSource.setClickingTogglesState (true);
     demoSource.setToggleState (proc.demoSourceOn.load(), dontSendNotification);
@@ -708,30 +715,62 @@ SequencerDock::SequencerDock (RacoonProcessor& p, const StringArray& s)
     keys.setColour (MidiKeyboardComponent::mouseOverKeyOverlayColourId, Brand::limon.withAlpha (0.5f));
 
     for (Component* c : { (Component*) &play, (Component*) &undo, (Component*) &redo, (Component*) &tempo, (Component*) &bars, (Component*) &gridBox,
-                          (Component*) &example, (Component*) &clear, (Component*) &randomButton, (Component*) &octDown, (Component*) &octUp, (Component*) &keys,
+                          (Component*) &example, (Component*) &clear, (Component*) &randomButton, (Component*) &generoBox, (Component*) &secBox, (Component*) &octDown, (Component*) &octUp, (Component*) &keys,
                           (Component*) &exportButton, (Component*) &autoButton })
         addAndMakeVisible (c);
     addChildComponent (demoSource);
     demoSource.setVisible (proc.hasDemoSource());
     addChildComponent (roll);
     roll.setVisible (proc.dockShowsRoll());
-    for (auto* c : { (Component*) &example, (Component*) &clear, (Component*) &randomButton, (Component*) &bars, (Component*) &gridBox }) c->setVisible (proc.dockShowsRoll());
+    for (auto* c : { (Component*) &example, (Component*) &clear, (Component*) &randomButton, (Component*) &generoBox, (Component*) &secBox, (Component*) &bars, (Component*) &gridBox }) c->setVisible (proc.dockShowsRoll());
     startTimerHz (10);
 }
 
 SequencerDock::~SequencerDock() { proc.keyboardState.allNotesOff (1); }
 
-void SequencerDock::generateRandom (int64 seed)
+static aleatorio::Rol rolDelDock (RacoonProcessor& proc)
+{
+    return proc.aleatoriaRol().isNotEmpty() ? aleatorio::rolPorNombre (proc.aleatoriaRol()) : aleatorio::rolDe (proc.info.animal);
+}
+
+// the genre of this instrument's sequences: the one chosen here, or the song's
+String SequencerDock::generoElegido() const
+{
+    const int i = generoBox.getSelectedId() - 1;
+    const auto& all = secuencias::todos();
+    if (generoPropio && i >= 0 && i < (int) all.size()) return String::fromUTF8 (all[(size_t) i].genero);
+    return recetario::generoActual();
+}
+
+void SequencerDock::fillSecuencias()
+{
+    const auto id = generoElegido();
+    const auto& all = secuencias::todos();
+    for (int i = 0; i < (int) all.size(); ++i)
+        if (id == all[(size_t) i].genero && generoBox.getSelectedId() != i + 1) generoBox.setSelectedId (i + 1, dontSendNotification);
+    secBox.clear (dontSendNotification);
+    if (auto* lib = secuencias::libro (id.toRawUTF8()))
+        if (auto* lista = aleatorio::detail::listaDe (*lib, rolDelDock (proc)))
+            for (auto& q : *lista) secBox.addItem (String::fromUTF8 (q.nombre), secBox.getNumItems() + 1);
+    secBox.setEnabled (secBox.getNumItems() > 0);
+}
+
+void SequencerDock::generateRandom (int64 seed, int secuencia)
 {
     aleatorio::Opciones o;
-    o.rol = proc.aleatoriaRol().isNotEmpty() ? aleatorio::rolPorNombre (proc.aleatoriaRol()) : aleatorio::rolDe (proc.info.animal);
-    // the genre of the song Racoon has open (none in another host): its patterns, or the style of the tempo
-    o.genero = recetario::generoActual();
+    o.rol = rolDelDock (proc);
+    // the genre chosen in this instrument, or the one of the song Racoon has open (none in another host)
+    o.genero = generoElegido();
+    o.seed = seed != 0 ? seed : (int64) Time::getHighResolutionTicks();
+    // Aleatoria no longer invents: it takes one of the named sequences of the genre, and the menu shows which
+    o.catalogo = true;
+    if (secuencia < 0 && secBox.getNumItems() > 0) secuencia = Random (o.seed).nextInt (secBox.getNumItems());
+    o.secuencia = secuencia;
+    if (secuencia >= 0) secBox.setSelectedId (secuencia + 1, dontSendNotification);
     o.estilo = aleatorio::estiloDe (o.genero, proc.patternBpm());
     if (o.rol == aleatorio::Rol::percusion) { o.drums.congaLo = o.drums.congaHi; o.drums.bongoLo = o.drums.bongoHi; }   // Mole: one conga, one bongo
     o.bars = jlimit (1, 16, proc.patternBars());
     o.beatsPerBar = 4;
-    o.seed = seed != 0 ? seed : (int64) Time::getHighResolutionTicks();
     // the key of the notes already written; with nothing written, one of the keys dance music uses most
     std::vector<aleatorio::Nota> now;
     for (auto& n : proc.getPattern()) now.push_back ({ n.start, n.length, n.pitch, n.velocity });
@@ -811,6 +850,8 @@ void SequencerDock::timerCallback()
     tempo.setEnabled (! host);
     if (! tempo.isMouseButtonDown() && std::abs (tempo.getValue() - proc.patternBpm()) > 0.5) tempo.setValue (proc.patternBpm(), dontSendNotification);
     if (bars.getSelectedId() != proc.patternBars()) bars.setSelectedId (proc.patternBars(), dontSendNotification);
+    // the song changed genre and nobody chose one here: the menus follow it
+    if (! generoPropio && ! generoBox.isPopupActive() && generoElegido() != lastGenero) { lastGenero = generoElegido(); fillSecuencias(); }
 }
 
 void SequencerDock::setComputerOctave (int o)
@@ -865,6 +906,11 @@ void SequencerDock::resized()
         clear.setBounds (top.removeFromLeft (110));
         top.removeFromLeft (4);
         randomButton.setBounds (top.removeFromLeft (96));
+        top.removeFromLeft (4);
+        const int room = jmax (0, top.getWidth() - 480);          // what the buttons after these still need
+        generoBox.setBounds (top.removeFromLeft (jlimit (70, 132, room * 2 / 5)).reduced (0, 4));
+        top.removeFromLeft (4);
+        secBox.setBounds (top.removeFromLeft (jlimit (80, 176, room * 3 / 5)).reduced (0, 4));
         top.removeFromLeft (10);
     }
     else barsCaption = gridCaption = {};

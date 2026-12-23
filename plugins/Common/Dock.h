@@ -161,7 +161,12 @@ private:
     juce::TextButton example, clear, demoSource, autoButton;
 public:
     juce::TextButton randomButton;               // "Aleatoria": a random sequence in key, for the role of this plugin
-    void generateRandom (juce::int64 seed = 0);
+    void generateRandom (juce::int64 seed = 0, int secuencia = -1);
+    juce::ComboBox generoBox, secBox;            // the sequences of this instrument: first the genre, then which one
+    void fillSecuencias();
+    juce::String generoElegido() const;
+    juce::String lastGenero;
+    bool generoPropio = false;                   // the user chose a genre here: it no longer follows the song's
 private:
     ExportButton exportButton { proc };
     maqueta::Button toSong;

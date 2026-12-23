@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstring>
 #include "Recetario.h"
+#include "Secuencias.h"
+#include <string>
 
 // "Aleatoria": a random sequence that follows the rules of the instrument it is for, not random notes.
 // Every part lives in 4-bar phrases (bar 4 answers or prepares the next phrase), one chord per bar from one
@@ -122,6 +124,10 @@ struct Opciones
     std::vector<Nota> molde;
     // the song's genre (a Racoon genre id: "house", "psytrance"...): with it the patterns come from that genre's book
     juce::String genero;
+    // the instrument's own menus: with catalogo, the notes are one of the named sequences of that genre (Secuencias.h),
+    // written as it is; secuencia says which one (-1: Aleatoria picks one of them). What the clip had is replaced
+    bool catalogo = false;
+    int secuencia = -1;
 };
 
 namespace detail
@@ -2124,6 +2130,84 @@ inline std::vector<Nota> variar (const Opciones& o, juce::Random& rng, const std
 }
 }
 
+namespace detail
+{
+inline const std::vector<secuencias::Sec>* listaDe (const secuencias::Libro& l, Rol r)
+{
+    switch (r)
+    {
+        case Rol::bateria:   return &l.bateria;
+        case Rol::percusion: return &l.percusion;
+        case Rol::bajo:      return &l.bajo;
+        case Rol::acordes:   return &l.acordes;
+        case Rol::arpegio:   return &l.arpegio;
+        case Rol::guitarra:  return &l.guitarra;
+        case Rol::pad:
+        case Rol::coro:      return &l.pad;
+        default:             return nullptr;
+    }
+}
+
+// chords on the steps of a pattern: x a stroke, g a muted one, _ the chord keeps sounding (guitar, pads, choir)
+inline void rasgueo (const char* pat, const Opciones& o, juce::Random& rng, const std::vector<Bar>& bars, int steps, int lo, double gate, std::vector<Nota>& out)
+{
+    auto cell = pasos (pat, steps);
+    if (cell.empty()) cell = { { 0, 'x', 15 } };
+    std::vector<int> prev;
+    for (auto& bar : bars)
+    {
+        const auto v = voiceLead (chordPcs (o, bar.degree, false), lo, lo + 22, prev);
+        prev = v;
+        for (size_t k = 0; k < cell.size(); ++k)
+        {
+            const double t = bar.start + cell[k].step * 0.25;
+            const double next = k + 1 < cell.size() ? bar.start + cell[k + 1].step * 0.25 : bar.start + bar.length;
+            const bool ghost = cell[k].c == 'g';
+            const double len = cell[k].hold > 0 ? (cell[k].hold + 1) * 0.25 * 0.97 : juce::jmin (ghost ? 0.08 : gate, (next - t) * 0.95);
+            for (int p : v)
+                out.push_back ({ t, len, clampPitch (p), humanVel (rng, ghost ? 38 : (cell[k].step % 4 == 0 ? 96 : 90), 4) });
+        }
+    }
+}
+
+// one of the named sequences of the genre, as it is written. false: the genre has none for this instrument
+inline bool deSecuencia (const Opciones& o, juce::Random& rng, const std::vector<Bar>& bars, int steps, std::vector<Nota>& out)
+{
+    const auto* lib = secuencias::libro (o.genero.toRawUTF8());
+    if (lib == nullptr) return false;
+    const auto* lista = listaDe (*lib, o.rol);
+    if (lista == nullptr || lista->empty()) return false;
+    const int n = (int) lista->size();
+    const auto& s = (*lista)[(size_t) (o.secuencia >= 0 ? o.secuencia % n : rng.nextInt (n))];
+    recetario::Receta rc;
+    if (auto* base = recetario::receta (o.genero)) rc = *base;
+    std::string back = s.b;
+    switch (o.rol)
+    {
+        case Rol::bateria:
+        {
+            char own = 's';                                  // the genre's own backbeat: clap, snare, both or rim
+            bool found = false;
+            for (auto* b : rc.backs)
+                for (const char* q = b; ! found && q != nullptr && *q != 0; ++q)
+                    if (*q == 'c' || *q == 's' || *q == 'b' || *q == 'r') { own = *q; found = true; }
+            for (auto& c : back) if (c == 'B') c = own;
+            rc.kicks = { s.a }; rc.backs = { back.c_str() }; rc.hats = { s.c };
+            bateriaReceta (rc, o, rng, bars, steps, out);
+            break;
+        }
+        case Rol::percusion: rc.percs = { s.a };  percusionReceta (rc, o, rng, bars, steps, out); break;
+        case Rol::bajo:      rc.basses = { s.a }; bajoReceta (rc, o, rng, bars, steps, out); break;
+        case Rol::acordes:   rc.stabs = { s.a };  acordesReceta (rc, o, rng, bars, steps, out); break;
+        case Rol::arpegio:   rc.arps = { s.a };   arpegioReceta (rc, o, rng, bars, out); break;
+        case Rol::guitarra:  rasgueo (s.a, o, rng, bars, steps, 52, 0.22, out); break;
+        case Rol::pad:       rasgueo (s.a, o, rng, bars, steps, 48, 0.24, out); break;
+        default:             rasgueo (s.a, o, rng, bars, steps, 55, 0.24, out); break;      // the choir
+    }
+    return ! out.empty();
+}
+}
+
 inline std::vector<Nota> generar (const Opciones& o)
 {
     using namespace detail;
@@ -2141,6 +2225,8 @@ inline std::vector<Nota> generar (const Opciones& o)
 
     if (o.rol == Rol::cambios)
         cambios (shape, rng, out);                                // switches are never "varied": a new plan each time
+    else if ((o.catalogo || o.secuencia >= 0) && deSecuencia (shape, rng, plan, steps, out))
+        {}
     else if (! o.molde.empty())
         out = variar (shape, rng, plan, bpb);
     else if (auto* rc = recetario::receta (o.genero); rc != nullptr
