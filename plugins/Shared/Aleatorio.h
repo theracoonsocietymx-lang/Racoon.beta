@@ -2142,8 +2142,7 @@ inline const std::vector<secuencias::Sec>* listaDe (const secuencias::Libro& l, 
         case Rol::acordes:   return &l.acordes;
         case Rol::arpegio:   return &l.arpegio;
         case Rol::guitarra:  return &l.guitarra;
-        case Rol::pad:
-        case Rol::coro:      return &l.pad;
+        case Rol::pad:       return &l.pad;      // the choir has no documented sequences of its own: it keeps its generator
         default:             return nullptr;
     }
 }
