@@ -52,6 +52,9 @@ public:
     aleatorio::Bateria drumMap() const;
     juce::Range<double> playingRange() const { return clipContentRange(); }
     juce::PopupMenu randomMenu();
+    // the SECUENCIA button of the Piano: this instrument's sequences, first by genre and then by name
+    juce::PopupMenu secuenciaMenu();
+    void refreshSecButton();
     juce::String scaleText() const;            // "La Menor", empty without a scale (the tests)
     void centreOnNotes();
     void splitSelected (int parts);            // one note becomes `parts` equal hits (double hit, triple...)
@@ -110,7 +113,7 @@ private:
     juce::TextButton quantiseOptions { "..." };
     struct RandomButton : public juce::TextButton
     {
-        RandomButton() : juce::TextButton ("ALEATORIA") {}
+        RandomButton() : juce::TextButton ("SECUENCIA") {}
         std::function<void()> onRightClick;
         void mouseDown (const juce::MouseEvent& e) override { if (e.mods.isPopupMenu() && onRightClick) { onRightClick(); return; } juce::TextButton::mouseDown (e); }
     } randomButton;

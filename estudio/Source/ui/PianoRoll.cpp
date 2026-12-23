@@ -824,11 +824,10 @@ PianoRoll::PianoRoll (ViewState& v) : vs (v)
     addAndMakeVisible (quantiseButton);
     addAndMakeVisible (quantiseOptions);
     addAndMakeVisible (doubleButton);
-    randomButton.setTooltip (String::fromUTF8 ("Secuencia aleatoria en la tonalidad de la canción: batería, bajo, acordes o melodía según el instrumento. "
-                                               "Otra vez: otra distinta. Cmd+Z la quita. Clic derecho: elegir qué genera."));
+    randomButton.setTooltip (String::fromUTF8 ("Secuencia de este instrumento: las del género de la canción, las de otro género o una al azar. Cmd+Z la quita."));
     randomButton.setColour (TextButton::buttonColourId, Brand::limon);
-    randomButton.onClick = [this] { generateRandom(); };
-    randomButton.onRightClick = [this] { randomMenu().showMenuAsync (PopupMenu::Options().withTargetComponent (randomButton)); };
+    randomButton.onClick = [this] { secuenciaMenu().showMenuAsync (PopupMenu::Options().withTargetComponent (randomButton)); };
+    randomButton.onRightClick = [this] { secuenciaMenu().showMenuAsync (PopupMenu::Options().withTargetComponent (randomButton)); };
     addAndMakeVisible (randomButton);
     holdButton.setClickingTogglesState (true);
     holdButton.setTooltip (String::fromUTF8 ("Fijar este clip: ALEATORIA (aquí o en todos los canales) ya no lo cambia. Para cuando un patrón ya te gustó."));
@@ -883,6 +882,7 @@ void PianoRoll::setClip (te::MidiClip* c)
         watched.addListener (this);
         title.setText (clip->getName() + "  ·  "_u + (clip->getTrack() != nullptr ? clip->getTrack()->getName() : String()), dontSendNotification);
         holdButton.setToggleState (isHeld (*clip), dontSendNotification);
+        refreshSecButton();
         scrollBeat = jmax (0.0, clipContentRange().getStart() - 0.5);
         if (vs.session.snapBeats > 0.0)
         {
@@ -1362,10 +1362,10 @@ void PianoRoll::resized()
     octaveButton.setBounds (bar.removeFromRight (74)); bar.removeFromRight (6);
     doubleButton.setBounds (bar.removeFromRight (80)); bar.removeFromRight (6);
     holdButton.setBounds (bar.removeFromRight (64)); bar.removeFromRight (2);
-    randomButton.setBounds (bar.removeFromRight (96)); bar.removeFromRight (6);
+    randomButton.setBounds (bar.removeFromRight (132)); bar.removeFromRight (6);
     quantiseOptions.setBounds (bar.removeFromRight (26)); bar.removeFromRight (2);
-    quantiseButton.setBounds (bar.removeFromRight (90)); bar.removeFromRight (14);
-    velocitySlider.setBounds (bar.removeFromRight (112)); bar.removeFromRight (36);     // room for "VEL"
+    quantiseButton.setBounds (bar.removeFromRight (90)); bar.removeFromRight (8);
+    velocitySlider.setBounds (bar.removeFromRight (82)); bar.removeFromRight (36);     // room for "VEL"
     scaleMode.setBounds (bar.removeFromRight (124)); bar.removeFromRight (4);
     scaleRoot.setBounds (bar.removeFromRight (56)); bar.removeFromRight (62);           // room for "ESCALA"
     splitButton.setBounds (bar.removeFromRight (78)); bar.removeFromRight (10);
@@ -2026,6 +2026,61 @@ static String soundHint (const String& line)
     return h;
 }
 
+void PianoRoll::refreshSecButton()
+{
+    String text ("SECUENCIA");
+    if (clip != nullptr && clip->state.hasProperty ("racoonSecIdx"))
+        if (auto* lib = secuencias::libro (clip->state.getProperty ("racoonSecGen").toString().toRawUTF8()))
+            if (auto* lista = aleatorio::detail::listaDe (*lib, defaultRole()))
+            {
+                const int i = (int) clip->state.getProperty ("racoonSecIdx");
+                if (i >= 0 && i < (int) lista->size()) text = String::fromUTF8 ((*lista)[(size_t) i].nombre);
+            }
+    randomButton.setButtonText (text);
+}
+
+PopupMenu PianoRoll::secuenciaMenu()
+{
+    PopupMenu m;
+    const auto def = defaultRole();
+    const auto songGenre = vs.edit().state.getProperty ("racoonGenre").toString();
+    const String curGen = clip != nullptr && clip->state.hasProperty ("racoonSecIdx") ? clip->state.getProperty ("racoonSecGen").toString() : songGenre;
+    const int curIdx = clip != nullptr && clip->state.hasProperty ("racoonSecIdx") ? (int) clip->state.getProperty ("racoonSecIdx") : -1;
+    auto addList = [this, def, curGen, curIdx] (PopupMenu& to, const secuencias::Libro& lib)
+    {
+        int n = 0;
+        if (auto* lista = aleatorio::detail::listaDe (lib, def))
+        {
+            const String g = String::fromUTF8 (lib.genero);
+            for (auto& q : *lista)
+            {
+                const int idx = n++;
+                to.addItem (String::fromUTF8 (q.nombre), clip != nullptr, g == curGen && idx == curIdx,
+                            [this, g, idx] { pickGenero = g; pickSec = idx; generateRandom (std::nullopt, 0, true, true, false); });
+            }
+        }
+        return n;
+    };
+    // the genre this instrument is in (the song's, until another one is chosen for it) and its sequences
+    if (auto* lib = secuencias::libro (curGen.toRawUTF8()))
+    {
+        m.addSectionHeader (String::fromUTF8 (lib->nombre));
+        if (addList (m, *lib) == 0) m.addItem (String::fromUTF8 ("Sin secuencias para este instrumento"), false, false, [] {});
+    }
+    m.addSeparator();
+    PopupMenu otros;
+    for (auto& lib : secuencias::todos())
+    {
+        PopupMenu sm;
+        if (addList (sm, lib) > 0) otros.addSubMenu (String::fromUTF8 (lib.nombre), sm, clip != nullptr);
+    }
+    m.addSubMenu (String::fromUTF8 ("Otro género"), otros, clip != nullptr && otros.getNumItems() > 0);
+    m.addSeparator();
+    m.addItem (String::fromUTF8 ("Aleatoria (una al azar)"), clip != nullptr, false, [this] { generateRandom(); });
+    m.addSubMenu (String::fromUTF8 ("Más"), randomMenu(), clip != nullptr);
+    return m;
+}
+
 bool PianoRoll::generateRandom (std::optional<aleatorio::Rol> role, int64 seed, bool fresh, bool ownUndoStep, bool withSound)
 {
     if (clip == nullptr)
@@ -2054,8 +2109,20 @@ bool PianoRoll::generateRandom (std::optional<aleatorio::Rol> role, int64 seed, 
     o.estilo = aleatorio::estiloDe (genreId, vs.session.getBpm());
     o.genero = genreId;
     // a sequence chosen by name is written as it is; a new ALEATORIA takes one of the genre's named sequences
-    if (pickSec >= 0) { o.genero = pickGenero; o.catalogo = true; o.secuencia = pickSec; pickSec = -1; pickGenero = {}; }
-    else if (fresh) o.catalogo = true;
+    if (pickSec >= 0)
+    {
+        o.genero = pickGenero; o.catalogo = true; o.secuencia = pickSec;
+        clip->state.setProperty ("racoonSecGen", pickGenero, nullptr);
+        clip->state.setProperty ("racoonSecIdx", pickSec, nullptr);
+        pickSec = -1; pickGenero = {};
+    }
+    else if (fresh)
+    {
+        o.catalogo = true;
+        clip->state.removeProperty ("racoonSecGen", nullptr);
+        clip->state.removeProperty ("racoonSecIdx", nullptr);
+    }
+    refreshSecButton();
     const auto* genre = findGenre (genreId);
     {
         // the song's key (the genre's, or the one ARMONIZAR left), unless the Piano's scale helper says another
