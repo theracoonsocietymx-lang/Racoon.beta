@@ -50,22 +50,26 @@ namespace
 {
 struct TpTable
 {
-    float h[TruePeak::taps];
+    // one row per phase, oldest sample first, so each phase is a straight dot product over the history
+    float h[TruePeak::phases][TruePeak::taps / TruePeak::phases];
     TpTable()
     {
+        constexpr int n = TruePeak::taps / TruePeak::phases;
+        double full[TruePeak::taps];
         const double centre = (TruePeak::taps - 1) * 0.5;
         for (int k = 0; k < TruePeak::taps; ++k)
         {
             const double x = (k - centre) / TruePeak::phases;
             const double sinc = std::abs (x) < 1.0e-9 ? 1.0 : std::sin (MathConstants<double>::pi * x) / (MathConstants<double>::pi * x);
             const double win = 0.42 - 0.5 * std::cos (MathConstants<double>::twoPi * (k + 0.5) / TruePeak::taps) + 0.08 * std::cos (2.0 * MathConstants<double>::twoPi * (k + 0.5) / TruePeak::taps);
-            h[k] = (float) (sinc * win);
+            full[k] = sinc * win;
         }
         for (int p = 0; p < TruePeak::phases; ++p)
         {
             double sum = 0.0;
-            for (int j = 0; j < TruePeak::taps / TruePeak::phases; ++j) sum += h[j * TruePeak::phases + p];
-            for (int j = 0; j < TruePeak::taps / TruePeak::phases; ++j) h[j * TruePeak::phases + p] = (float) (h[j * TruePeak::phases + p] / sum);
+            for (int j = 0; j < n; ++j) sum += full[j * TruePeak::phases + p];
+            // tap j multiplies the sample j steps back: stored reversed, the newest sample goes last
+            for (int j = 0; j < n; ++j) h[p][n - 1 - j] = (float) (full[j * TruePeak::phases + p] / sum);
         }
     }
 };
@@ -77,422 +81,18 @@ void TruePeak::reset() { std::fill (std::begin (hist), std::end (hist), 0.0f); p
 float TruePeak::process (float x)
 {
     constexpr int n = taps / phases;
-    hist[pos] = x;
+    hist[pos] = hist[pos + n] = x;
+    const float* w = hist + pos + 1;          // the last n samples, oldest first
     const auto& h = tpTable().h;
     float best = 0.0f;
     for (int p = 0; p < phases; ++p)
     {
         float y = 0.0f;
-        for (int j = 0; j < n; ++j) y += h[j * phases + p] * hist[(pos - j + n) % n];
+        for (int j = 0; j < n; ++j) y += h[p][j] * w[j];
         best = jmax (best, std::abs (y));
     }
     pos = (pos + 1) % n;
     return best;
-}
-
-// ===================================================================== loudness (BS.1770 / R128)
-void Loudness::prepare (double sampleRate)
-{
-    sr = sampleRate;
-    {
-        const double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
-        const double K = std::tan (MathConstants<double>::pi * f0 / sr), Vh = std::pow (10.0, G / 20.0), Vb = std::pow (Vh, 0.4996667741545416);
-        const double a0 = 1.0 + K / Q + K * K;
-        for (auto& b : pre)
-        {
-            b.b0 = (float) ((Vh + Vb * K / Q + K * K) / a0); b.b1 = (float) (2.0 * (K * K - Vh) / a0); b.b2 = (float) ((Vh - Vb * K / Q + K * K) / a0);
-            b.a1 = (float) (2.0 * (K * K - 1.0) / a0); b.a2 = (float) ((1.0 - K / Q + K * K) / a0);
-        }
-    }
-    {
-        const double f0 = 38.13547087602444, Q = 0.5003270373238773, K = std::tan (MathConstants<double>::pi * f0 / sr);
-        const double a0 = 1.0 + K / Q + K * K;
-        for (auto& b : rlb)
-        {
-            b.b0 = 1.0f; b.b1 = -2.0f; b.b2 = 1.0f;
-            b.a1 = (float) (2.0 * (K * K - 1.0) / a0); b.a2 = (float) ((1.0 - K / Q + K * K) / a0);
-        }
-    }
-    blockLen = jmax (1, (int) std::round (0.1 * sr));
-    gateHist.assign (bins, 0);
-    stHist.assign (bins, 0);
-    reset();
-}
-
-void Loudness::reset()
-{
-    for (auto& b : pre) b.reset();
-    for (auto& b : rlb) b.reset();
-    blockPos = 0; blockSum = 0.0; subCount = 0; subPos = 0;
-    std::fill (std::begin (sub), std::end (sub), 0.0);
-    mom = st = stMax = -70.0f;
-    std::fill (gateHist.begin(), gateHist.end(), 0u);
-    std::fill (stHist.begin(), stHist.end(), 0u);
-    totalSeconds = 0.0;
-}
-
-void Loudness::process (const float* L, const float* R, int n)
-{
-    for (int i = 0; i < n; ++i)
-    {
-        const float l = rlb[0].process (pre[0].process (L[i]));
-        const float r = rlb[1].process (pre[1].process (R[i]));
-        blockSum += (double) l * l + (double) r * r;
-        if (++blockPos < blockLen) continue;
-        sub[subPos] = blockSum / blockLen;
-        subPos = (subPos + 1) % 30;
-        subCount = jmin (30, subCount + 1);
-        blockSum = 0.0; blockPos = 0;
-        totalSeconds += 0.1;
-        auto meanOf = [this] (int count)
-        {
-            double s = 0.0;
-            for (int k = 1; k <= count; ++k) s += sub[(subPos - k + 30) % 30];
-            return s / count;
-        };
-        const double mE = meanOf (jmin (4, subCount));
-        mom = energyToLufs (mE);
-        st = energyToLufs (meanOf (subCount));
-        if (subCount >= 4 && mom > -70.0f) ++gateHist[(size_t) jlimit (0, bins - 1, (int) ((mom + 70.0f) * 10.0f))];
-        if (subCount >= 30)
-        {
-            stMax = jmax (stMax, st);
-            if (st > -70.0f) ++stHist[(size_t) jlimit (0, bins - 1, (int) ((st + 70.0f) * 10.0f))];
-        }
-    }
-}
-
-float Loudness::integrated() const
-{
-    auto energyOf = [] (int bin) { return std::pow (10.0, ((bin + 0.5) / 10.0 - 70.0 + 0.691) / 10.0); };
-    double sum = 0.0, count = 0.0;
-    for (int b = 0; b < bins; ++b) if (gateHist[(size_t) b] > 0) { sum += gateHist[(size_t) b] * energyOf (b); count += gateHist[(size_t) b]; }
-    if (count <= 0.0) return -70.0f;
-    const float relGate = energyToLufs (sum / count) - 10.0f;
-    sum = 0.0; count = 0.0;
-    for (int b = 0; b < bins; ++b)
-        if (gateHist[(size_t) b] > 0 && (b + 0.5f) / 10.0f - 70.0f >= relGate) { sum += gateHist[(size_t) b] * energyOf (b); count += gateHist[(size_t) b]; }
-    return count > 0.0 ? energyToLufs (sum / count) : -70.0f;
-}
-
-float Loudness::range() const
-{
-    auto energyOf = [] (int bin) { return std::pow (10.0, ((bin + 0.5) / 10.0 - 70.0 + 0.691) / 10.0); };
-    double sum = 0.0, count = 0.0;
-    for (int b = 0; b < bins; ++b) if (stHist[(size_t) b] > 0) { sum += stHist[(size_t) b] * energyOf (b); count += stHist[(size_t) b]; }
-    if (count <= 0.0) return 0.0f;
-    const float relGate = energyToLufs (sum / count) - 20.0f;
-    double total = 0.0;
-    for (int b = 0; b < bins; ++b) if ((b + 0.5f) / 10.0f - 70.0f >= relGate) total += stHist[(size_t) b];
-    if (total <= 0.0) return 0.0f;
-    float lo = 0.0f, hi = 0.0f;
-    double acc = 0.0;
-    bool loSet = false;
-    for (int b = 0; b < bins; ++b)
-    {
-        if ((b + 0.5f) / 10.0f - 70.0f < relGate) continue;
-        acc += stHist[(size_t) b];
-        const float lufs = (b + 0.5f) / 10.0f - 70.0f;
-        if (! loSet && acc >= 0.10 * total) { lo = lufs; loSet = true; }
-        if (acc >= 0.95 * total) { hi = lufs; break; }
-    }
-    return jmax (0.0f, hi - lo);
-}
-
-// ===================================================================== third-octave spectrum
-void ThirdOctave::prepare (double sampleRate)
-{
-    sr = sampleRate;
-    fft = std::make_unique<juce::dsp::FFT> (order);
-    fifo.assign (size, 0.0f);
-    work.assign (size * 2, 0.0f);
-    window.resize (size);
-    for (int i = 0; i < size; ++i) window[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / size);
-    reset();
-}
-
-void ThirdOctave::reset()
-{
-    fifoPos = 0; numFrames = 0;
-    std::fill (std::begin (longSum), std::end (longSum), 0.0);
-    std::fill (std::begin (longDb), std::end (longDb), -100.0f);
-    std::fill (std::begin (fastDb), std::end (fastDb), -100.0f);
-    std::fill (fifo.begin(), fifo.end(), 0.0f);
-}
-
-void ThirdOctave::push (const float* x, int n)
-{
-    for (int i = 0; i < n; ++i)
-    {
-        fifo[(size_t) fifoPos++] = x[i];
-        if (fifoPos < size) continue;
-        for (int k = 0; k < size; ++k) work[(size_t) k] = fifo[(size_t) k] * window[(size_t) k];
-        std::fill (work.begin() + size, work.end(), 0.0f);
-        fft->performFrequencyOnlyForwardTransform (work.data());
-        const double binHz = sr / size;
-        for (int b = 0; b < numThirds; ++b)
-        {
-            const double c = centre (b), lo = c / std::pow (2.0, 1.0 / 6.0), hi = c * std::pow (2.0, 1.0 / 6.0);
-            if (lo >= sr * 0.5) { fastDb[b] = -100.0f; continue; }
-            int k0 = jmax (1, (int) std::ceil (lo / binHz)), k1 = jmin (size / 2 - 1, (int) std::floor (hi / binHz));
-            if (k1 < k0) k0 = k1 = jlimit (1, size / 2 - 1, (int) std::round (c / binHz));
-            double p = 0.0;
-            for (int k = k0; k <= k1; ++k) p += (double) work[(size_t) k] * work[(size_t) k];
-            p /= (double) size * size * 0.25;
-            const float db = (float) (10.0 * std::log10 (p + 1.0e-20));
-            fastDb[b] = fastDb[b] < -99.0f ? db : fastDb[b] * 0.6f + db * 0.4f;
-            longSum[b] += p;
-        }
-        ++numFrames;
-        for (int b = 0; b < numThirds; ++b) longDb[b] = (float) (10.0 * std::log10 (longSum[b] / numFrames + 1.0e-20));
-        // half overlap
-        std::copy (fifo.begin() + size / 2, fifo.end(), fifo.begin());
-        fifoPos = size / 2;
-    }
-}
-
-// ===================================================================== dynamic EQ
-void DynEqBand::prepare (double sampleRate) { sr = sampleRate; reset(); }
-void DynEqBand::reset() { f[0].reset(); f[1].reset(); detector.reset(); env.env = 0.0f; dynNow = 0.0f; lastGain = 1000.0f; lastType = -1; countdown = 0; }
-
-void DynEqBand::design (const EqBandSettings& s, float gainDb)
-{
-    Biquad::Type t = Biquad::peak;
-    double q = s.q;
-    switch (s.type)
-    {
-        case 1: t = Biquad::lowShelf; q = jmin (2.0, (double) s.q) * 0.7; break;
-        case 2: t = Biquad::highShelf; q = jmin (2.0, (double) s.q) * 0.7; break;
-        case 3: t = Biquad::highpass; break;
-        case 4: t = Biquad::lowpass; break;
-        default: break;
-    }
-    const float z[4] { f[0].z1, f[0].z2, f[1].z1, f[1].z2 };
-    f[0].set (t, sr, s.hz, q, gainDb);
-    f[1] = f[0];
-    f[0].z1 = z[0]; f[0].z2 = z[1]; f[1].z1 = z[2]; f[1].z2 = z[3];
-    lastGain = gainDb; lastType = s.type; lastHz = s.hz; lastQ = s.q;
-}
-
-void DynEqBand::process (float* mid, float* side, int n, const EqBandSettings& s, float attackMs, float releaseMs)
-{
-    if (! s.on) { dynNow = 0.0f; return; }
-    env.set (sr, attackMs, releaseMs);
-    const bool cut = s.type >= 3;
-    const bool dynamic = s.dynMode != 0 && ! cut;
-    if (dynamic && (s.type != lastType || s.hz != lastHz || s.q != lastQ)) detector.set (s.type == 0 ? Biquad::bandpass : s.type == 1 ? Biquad::lowpass : Biquad::highpass, sr, s.hz, jmax (0.5f, s.q));
-    for (int i = 0; i < n; ++i)
-    {
-        if (dynamic)
-        {
-            const float src = s.where == 2 ? side[i] : mid[i];
-            const float lv = dsp::gainToDb (env.process (std::abs (detector.process (src))) * 1.414f);
-            if (s.dynMode == 1) dynNow = -jlimit (0.0f, s.rangeDb, lv - s.thresholdDb);
-            else dynNow = lv < -90.0f ? 0.0f : jlimit (0.0f, s.rangeDb, s.thresholdDb - lv);
-        }
-        else dynNow = 0.0f;
-        if (--countdown <= 0)
-        {
-            const float g = cut ? 0.0f : s.gainDb + dynNow;
-            if (std::abs (g - lastGain) > 0.02f || s.type != lastType || s.hz != lastHz || s.q != lastQ) design (s, g);
-            countdown = 16;
-        }
-        if (s.where != 2) mid[i] = f[0].process (mid[i]);
-        if (s.where != 1) side[i] = f[1].process (side[i]);
-    }
-}
-
-// ===================================================================== multiband
-void Multiband::prepare (double sampleRate) { sr = sampleRate; design(); reset(); }
-
-void Multiband::reset()
-{
-    for (auto& s : splits) for (auto& c : s.lp) for (auto& b : c) b.reset();
-    for (auto& s : splits) for (auto& c : s.hp) for (auto& b : c) b.reset();
-    for (auto& a : comp) for (auto& b : a) for (auto& c : b) c.reset();
-    for (int b = 0; b < numMbBands; ++b) { env[b] = 0.0f; gainLin[b] = 1.0f; gr[b] = 0.0f; }
-}
-
-void Multiband::setCrossovers (const float* hz)
-{
-    bool changed = false;
-    float last = 20.0f;
-    for (int k = 0; k < numMbBands - 1; ++k)
-    {
-        const float v = jlimit (last * 1.2f, 18000.0f, hz[k]);
-        if (std::abs (v - xo[k]) > 0.01f) { xo[k] = v; changed = true; }
-        last = v;
-    }
-    if (changed) design();
-}
-
-void Multiband::design()
-{
-    for (int k = 0; k < numMbBands - 1; ++k)
-        for (int c = 0; c < 2; ++c)
-            for (int st = 0; st < 2; ++st)
-            {
-                auto& lp = splits[k].lp[c][st]; auto& hp = splits[k].hp[c][st];
-                const float z[4] { lp.z1, lp.z2, hp.z1, hp.z2 };
-                lp.set (Biquad::lowpass, sr, xo[k], 0.70710678);
-                hp.set (Biquad::highpass, sr, xo[k], 0.70710678);
-                lp.z1 = z[0]; lp.z2 = z[1]; hp.z1 = z[2]; hp.z2 = z[3];
-            }
-    for (int b = 0; b < numMbBands; ++b)
-        for (int k = 0; k < numMbBands - 1; ++k)
-            for (int c = 0; c < 2; ++c)
-            {
-                auto& a = comp[b][k][c];
-                const float z1 = a.z1, z2 = a.z2;
-                a.set (Biquad::allpass, sr, xo[k], 0.70710678);
-                a.z1 = z1; a.z2 = z2;
-            }
-}
-
-void Multiband::process (float* L, float* R, int n, const MbBandSettings* s, int solo)
-{
-    float* io[2] { L, R };
-    float a[numMbBands], r[numMbBands], mk[numMbBands], th[numMbBands], ra[numMbBands];
-    for (int b = 0; b < numMbBands; ++b)
-    {
-        a[b] = std::exp (-1.0f / (jmax (0.1f, s[b].attackMs) * 0.001f * (float) sr));
-        r[b] = std::exp (-1.0f / (jmax (1.0f, s[b].releaseMs) * 0.001f * (float) sr));
-        mk[b] = dsp::dbToGain (s[b].gainDb);
-        th[b] = s[b].thresholdDb; ra[b] = jmax (1.0f, s[b].ratio);
-        gr[b] = 0.0f;
-    }
-    for (int i = 0; i < n; ++i)
-    {
-        float band[numMbBands][2];
-        for (int c = 0; c < 2; ++c)
-        {
-            float rest = io[c][i];
-            for (int k = 0; k < numMbBands - 1; ++k)
-            {
-                auto& sp = splits[k];
-                band[k][c] = sp.lp[c][1].process (sp.lp[c][0].process (rest));
-                rest = sp.hp[c][1].process (sp.hp[c][0].process (rest));
-            }
-            band[numMbBands - 1][c] = rest;
-            for (int b = 0; b < numMbBands - 2; ++b)
-                for (int k = b + 1; k < numMbBands - 1; ++k) band[b][c] = comp[b][k][c].process (band[b][c]);
-        }
-        float outL = 0.0f, outR = 0.0f;
-        for (int b = 0; b < numMbBands; ++b)
-        {
-            float g = 1.0f;
-            if (s[b].on)
-            {
-                const float lv = jmax (std::abs (band[b][0]), std::abs (band[b][1]));
-                env[b] = lv + (env[b] - lv) * (lv > env[b] ? a[b] : r[b]);
-                const float over = dsp::gainToDb (env[b]) - th[b];
-                // soft knee of 6 dB
-                float red = 0.0f;
-                if (over > 3.0f) red = over * (1.0f - 1.0f / ra[b]);
-                else if (over > -3.0f) red = (1.0f - 1.0f / ra[b]) * (over + 3.0f) * (over + 3.0f) / 12.0f;
-                g = dsp::dbToGain (-red) * mk[b];
-                gr[b] = jmax (gr[b], red);
-            }
-            if (solo >= 0 && solo != b) continue;
-            outL += band[b][0] * g;
-            outR += band[b][1] * g;
-        }
-        L[i] = outL; R[i] = outR;
-    }
-}
-
-// ===================================================================== resonance suppressor
-void Resonance::prepare (double sampleRate)
-{
-    sr = sampleRate;
-    window.resize (size);
-    for (int i = 0; i < size; ++i) window[(size_t) i] = std::sqrt (0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / size));
-    inL.assign (size, 0.0f); inR.assign (size, 0.0f);
-    outL.assign (size * 2, 0.0f); outR.assign (size * 2, 0.0f);
-    frame[0].assign (size * 2, 0.0f); frame[1].assign (size * 2, 0.0f);
-    mag.assign (size / 2 + 1, 0.0f); smooth.assign (size / 2 + 2, 0.0f); cut.assign (size / 2 + 1, 0.0f);
-    reset();
-}
-
-void Resonance::reset()
-{
-    std::fill (inL.begin(), inL.end(), 0.0f); std::fill (inR.begin(), inR.end(), 0.0f);
-    std::fill (outL.begin(), outL.end(), 0.0f); std::fill (outR.begin(), outR.end(), 0.0f);
-    std::fill (cut.begin(), cut.end(), 0.0f);
-    inPos = 0; outPos = 0; hopCount = 0;
-}
-
-void Resonance::process (float* L, float* R, int n, bool on, float depth, float sharpness, float loHz, float hiHz, float speed)
-{
-    for (int i = 0; i < n; ++i)
-    {
-        inL[(size_t) inPos] = L[i]; inR[(size_t) inPos] = R[i];
-        inPos = (inPos + 1) % size;
-        L[i] = outL[(size_t) outPos]; R[i] = outR[(size_t) outPos];
-        outL[(size_t) outPos] = 0.0f; outR[(size_t) outPos] = 0.0f;
-        outPos = (outPos + 1) % (size * 2);
-        if (++hopCount == hop)
-        {
-            hopCount = 0;
-            frameProcess (on, depth, sharpness, loHz, hiHz, speed);
-        }
-    }
-}
-
-void Resonance::frameProcess (bool on, float depth, float sharpness, float loHz, float hiHz, float speed)
-{
-    const int half = size / 2;
-    std::vector<float>* in[2] { &inL, &inR };
-    for (int c = 0; c < 2; ++c)
-    {
-        auto& fr = frame[c];
-        for (int k = 0; k < size; ++k) fr[(size_t) k] = (*in[c])[(size_t) ((inPos + k) % size)] * window[(size_t) k];
-        std::fill (fr.begin() + size, fr.end(), 0.0f);
-        fft.performRealOnlyForwardTransform (fr.data(), true);
-    }
-    if (on && depth > 0.0f)
-    {
-        for (int b = 0; b <= half; ++b)
-        {
-            float m = 0.0f;
-            for (int c = 0; c < 2; ++c) { const float re = frame[c][(size_t) (2 * b)], im = frame[c][(size_t) (2 * b + 1)]; m = jmax (m, re * re + im * im); }
-            mag[(size_t) b] = 10.0f * std::log10 (m + 1.0e-20f);
-        }
-        // the smooth shape of the spectrum (constant-Q average); what stands above it is a resonance
-        smooth[0] = 0.0f;
-        for (int b = 0; b <= half; ++b) smooth[(size_t) b + 1] = smooth[(size_t) b] + mag[(size_t) b];
-        const float octaves = 1.0f - 0.83f * sharpness;   // 1 octave .. 1/6
-        const double binHz = sr / size;
-        const float att = 0.3f + 0.6f * speed, rel = 0.05f + 0.3f * speed;
-        for (int b = 1; b < half; ++b)
-        {
-            const int w = jmax (2, (int) (b * (std::pow (2.0f, octaves * 0.5f) - 1.0f)));
-            const int lo = jmax (0, b - w), hi = jmin (half, b + w);
-            const float avg = (smooth[(size_t) hi + 1] - smooth[(size_t) lo]) / (float) (hi - lo + 1);
-            const double hz = b * binHz;
-            float target = 0.0f;
-            if (hz >= loHz && hz <= hiHz && mag[(size_t) b] > -100.0f)
-            {
-                const float excess = mag[(size_t) b] - avg - 3.0f;
-                if (excess > 0.0f) target = -jmin (depth * 18.0f, excess * depth * 1.5f);
-            }
-            auto& cb = cut[(size_t) b];
-            cb += (target - cb) * (target < cb ? att : rel);
-            const float g = dsp::dbToGain (cb);
-            for (int c = 0; c < 2; ++c) { frame[c][(size_t) (2 * b)] *= g; frame[c][(size_t) (2 * b + 1)] *= g; }
-        }
-    }
-    else std::fill (cut.begin(), cut.end(), 0.0f);
-
-    // back to time, windowed again; sqrt-Hann twice at 75 % overlap adds up to 2
-    std::vector<float>* out[2] { &outL, &outR };
-    for (int c = 0; c < 2; ++c)
-    {
-        auto& fr = frame[c];
-        fft.performRealOnlyInverseTransform (fr.data());
-        for (int k = 0; k < size; ++k)
-            (*out[c])[(size_t) ((outPos + k) % (size * 2))] += fr[(size_t) k] * window[(size_t) k] * 0.5f;
-    }
 }
 
 // ===================================================================== limiter
@@ -591,11 +191,27 @@ void Limiter::process (float* L, float* R, int n, float inputGainDb, float ceili
 }
 
 // ===================================================================== exciter
-void Exciter::prepare (double sampleRate) { sr = sampleRate; lastHz = 0.0f; reset(); }
-void Exciter::reset() { for (int c = 0; c < 2; ++c) { hp1[c].reset(); hp2[c].reset(); } }
-
-void Exciter::process (float* L, float* R, int n, float hz, float drive, float mix, int mode)
+void Exciter::prepare (double sampleRate)
 {
+    sr = sampleRate; lastHz = 0.0f;
+    os = std::make_unique<juce::dsp::Oversampling<float>> (2, 2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+    os->initProcessing ((size_t) maxBlock);
+    lat = (int) std::lround (os->getLatencyInSamples());
+    wet.setSize (2, maxBlock);
+    for (auto& d : dry) d.assign ((size_t) jmax (1, lat), 0.0f);
+    reset();
+}
+
+void Exciter::reset()
+{
+    for (int c = 0; c < 2; ++c) { hp1[c].reset(); hp2[c].reset(); exSoft[c].reset(); exAsym[c].reset(); std::fill (dry[c].begin(), dry[c].end(), 0.0f); }
+    if (os != nullptr) os->reset();
+    dryPos = 0; wasOn = false;
+}
+
+void Exciter::process (float* L, float* R, int n, float hz, float drive, float mix, int mode, bool on)
+{
+    if (os == nullptr) return;
     if (hz != lastHz)
     {
         for (int c = 0; c < 2; ++c) { hp1[c].set (Biquad::highpass, sr, hz, 0.7071); hp2[c].set (Biquad::highpass, sr, hz, 0.7071); }
@@ -603,14 +219,51 @@ void Exciter::process (float* L, float* R, int n, float hz, float drive, float m
     }
     const float k = 1.0f + drive * 20.0f, norm = 1.0f / (1.0f + drive * 3.0f);
     float* io[2] { L, R };
-    for (int c = 0; c < 2; ++c)
-        for (int i = 0; i < n; ++i)
+    // switched on again: the saturation starts from silence (its filters held what they had when it was switched off)
+    if (on && ! wasOn)
+    {
+        os->reset();
+        for (int c = 0; c < 2; ++c) { hp1[c].reset(); hp2[c].reset(); exSoft[c].reset(); exAsym[c].reset(); }
+    }
+    wasOn = on;
+    for (int done = 0; done < n; done += maxBlock)
+    {
+        const int m = jmin (maxBlock, n - done);
+        if (on)
         {
-            const float x = hp1[c].process (io[c][i]);
-            // ADAA: the new harmonics are averaged between samples, so the top octave gets harmonics, not aliases
-            const float y = mode == 1 ? exAsym[c].process (x * k, 0.3f) : exSoft[c].process (x * k);
-            io[c][i] += hp2[c].process (y * norm) * mix;
+            // what feeds the saturation: the band above "desde"
+            for (int c = 0; c < 2; ++c)
+            {
+                auto* w = wet.getWritePointer (c);
+                for (int i = 0; i < m; ++i) w[i] = hp1[c].process (io[c][done + i]);
+            }
+            juce::dsp::AudioBlock<float> block (wet.getArrayOfWritePointers(), 2, (size_t) m);
+            auto up = os->processSamplesUp (block);
+            for (int c = 0; c < 2; ++c)
+            {
+                auto* u = up.getChannelPointer ((size_t) c);
+                const int um = (int) up.getNumSamples();
+                // ADAA on top of the oversampling: what little is left to fold is averaged between samples
+                if (mode == 1) for (int i = 0; i < um; ++i) u[i] = exAsym[c].process (u[i] * k, 0.3f);
+                else           for (int i = 0; i < um; ++i) u[i] = exSoft[c].process (u[i] * k);
+            }
+            os->processSamplesDown (block);
         }
+        const int dl = (int) dry[0].size();
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto* w = wet.getReadPointer (c);
+            auto& d = dry[c];
+            int pos = dryPos;
+            for (int i = 0; i < m; ++i)
+            {
+                float clean = io[c][done + i];
+                if (lat > 0) { const float old = d[(size_t) pos]; d[(size_t) pos] = clean; clean = old; pos = (pos + 1) % dl; }
+                io[c][done + i] = on ? clean + hp2[c].process (w[i] * norm) * mix : clean;
+            }
+        }
+        if (lat > 0) dryPos = (dryPos + m) % dl;
+    }
 }
 
 // ===================================================================== imager

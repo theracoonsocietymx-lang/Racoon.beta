@@ -87,7 +87,7 @@ public:
     // renders one file through a copy of this chain (also used by the tests)
     bool renderFile (const juce::File& in, const juce::File& out) const;
 
-    int latencyTotal() const { return resonance.latency() + limiter.latency(); }
+    int latencyTotal() const { return resonance.latency() + exciter.latency() + limiter.latency(); }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();

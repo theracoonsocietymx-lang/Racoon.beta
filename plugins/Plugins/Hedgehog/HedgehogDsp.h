@@ -18,15 +18,16 @@ struct Biquad
 };
 
 // ------------------------------------------------------------------------------------------- meters
-// 4x oversampled peak (inter-sample peaks)
+// 8x oversampled peak (inter-sample peaks): 8 phases of 24 coefficients each. The 4 phases of 12 it had before
+// read the peaks between samples up to 0.2 dB low, and the limiter let that much through over its ceiling.
 class TruePeak
 {
 public:
     void reset();
-    float process (float x);                 // returns the highest |value| among the 4 phases around this sample
-    static constexpr int taps = 48, phases = 4, latency = taps / phases / 2;
+    float process (float x);                 // returns the highest |value| among the 8 phases around this sample
+    static constexpr int taps = 192, phases = 8, latency = taps / phases / 2;
 private:
-    float hist[taps / phases] {};
+    float hist[2 * (taps / phases)] {};      // written twice, so the last taps/phases samples are always in a row
     int pos = 0;
 };
 
@@ -185,14 +186,24 @@ private:
 };
 
 // ------------------------------------------------------------------------------------------- small processors
+// The saturation runs at 4x with linear-phase half-band filters, on top of the ADAA: the harmonics it makes above
+// the top of the band no longer fold back as aliases. The clean signal waits latency() samples so it lines up with
+// the harmonics, and it waits the same with the exciter off, so the latency of the plugin never changes.
 class Exciter
 {
 public:
     void prepare (double sampleRate);
     void reset();
-    void process (float* L, float* R, int n, float hz, float drive, float mix, int mode);
+    void process (float* L, float* R, int n, float hz, float drive, float mix, int mode, bool on = true);
+    int latency() const { return lat; }
 private:
+    static constexpr int maxBlock = 2048;
     double sr = 48000.0;
+    int lat = 0, dryPos = 0;
+    bool wasOn = false;
+    std::unique_ptr<juce::dsp::Oversampling<float>> os;
+    juce::AudioBuffer<float> wet;
+    std::vector<float> dry[2];
     Biquad hp1[2], hp2[2];
     racoon::sdsp::Adaa1<racoon::sdsp::curve::Tanh> exSoft[2];
     racoon::sdsp::AdaaAsymTanh exAsym[2];

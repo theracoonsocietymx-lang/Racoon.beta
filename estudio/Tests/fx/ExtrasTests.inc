@@ -140,6 +140,30 @@ static RegisterTest xtExciter ("excitador", [] (const juce::File& out)
     auto o2 = run (*make ("excitador", [] (RacoonProcessor& p) { p.setRealValue ("amount", 100); p.setRealValue ("color", 100); }), in);
     check (toneDb (o, 0, 8000.0, 24000, 19200) > toneDb (in, 0, 8000.0, 24000, 19200) + 30.0f, "pares: aparece la segunda armónica, 8 kHz"_u);
     check (toneDb (o2, 0, 12000.0, 24000, 19200) > toneDb (in, 0, 12000.0, 24000, 19200) + 30.0f, "impares: aparece la tercera, 12 kHz"_u);
+    // the harmonics are made at 4x: a 6170 Hz tone leaves no aliases (17150 Hz is where the fifth one folded back
+    // to, at -38.8 dB at 1x), and the delay of the filters is reported as latency
+    {
+        auto p = make ("excitador");
+        auto o3 = run (*p, sine (6170.0, 0.65f, 3.0));
+        auto level = [&o3] (double hz)
+        {
+            constexpr int len = 65536;
+            const int from = (int) sr;
+            double re = 0.0, im = 0.0, wsum = 0.0;
+            for (int i = 0; i < len; ++i)
+            {
+                const double u = MathConstants<double>::twoPi * i / (len - 1);
+                const double w = 0.35875 - 0.48829 * std::cos (u) + 0.14128 * std::cos (2.0 * u) - 0.01168 * std::cos (3.0 * u);
+                const double ph = MathConstants<double>::twoPi * hz * i / sr;
+                const double v = o3.getSample (0, from + i) * w;
+                re += v * std::cos (ph); im += v * std::sin (ph); wsum += w;
+            }
+            return 20.0 * std::log10 (jmax (1.0e-12, 2.0 * std::sqrt (re * re + im * im) / wsum));
+        };
+        const double fund = level (6170.0), alias = level (17150.0);
+        check (alias - fund <= -90.0 && p->getLatencySamples() > 0,
+               "armónicos a 4x: el alias de 17150 Hz queda en "_u + String (alias - fund, 1) + " dB (a 1x, -38.8) con "_u + String (p->getLatencySamples()) + " muestras de latencia informadas"_u);
+    }
 });
 
 static RegisterTest xtImager ("imagen-estereo", [] (const juce::File& out)

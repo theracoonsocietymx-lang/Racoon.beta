@@ -129,6 +129,90 @@ static void testHedgehog (const juce::File& out)
                + ", " + String (tu::rms (o, (int) sr, (int) sr) / tu::rms (in, (int) sr, (int) sr), 2) + "x)");
     }
 
+    // the ceiling measured from outside, at 16x: a Blackman-windowed sinc of 32 samples a side, which is not the
+    // limiter's own detector. Pushed 3, 7 and 10 dB, the true peak stays within 0.1 dB of the ceiling.
+    {
+        auto truePeak16 = [] (const AudioBuffer<float>& b, int from)
+        {
+            constexpr int half = 32, phases = 16;
+            static float k[phases][2 * half];
+            static bool made = false;
+            if (! made)
+            {
+                for (int ph = 0; ph < phases; ++ph)
+                    for (int j = 0; j < 2 * half; ++j)
+                    {
+                        const double x = (j - half + 1) - (double) ph / phases;
+                        const double sinc = std::abs (x) < 1.0e-9 ? 1.0 : std::sin (MathConstants<double>::pi * x) / (MathConstants<double>::pi * x);
+                        const double u = (x + half) / (2.0 * half);
+                        const double w = u <= 0.0 || u >= 1.0 ? 0.0 : 0.42 - 0.5 * std::cos (MathConstants<double>::twoPi * u) + 0.08 * std::cos (2.0 * MathConstants<double>::twoPi * u);
+                        k[ph][j] = (float) (sinc * w);
+                    }
+                made = true;
+            }
+            float best = 0.0f;
+            for (int c = 0; c < 2; ++c)
+            {
+                const auto* d = b.getReadPointer (c);
+                for (int i = jmax (from, half); i < b.getNumSamples() - half; ++i)
+                    for (int ph = 0; ph < phases; ++ph)
+                    {
+                        float y = 0.0f;
+                        for (int j = 0; j < 2 * half; ++j) y += k[ph][j] * d[i - half + 1 + j];
+                        best = jmax (best, std::abs (y));
+                    }
+            }
+            return racoon::dsp::gainToDb (best);
+        };
+        // pink noise with a low tone under it, brought to a peak of -1 dBFS
+        auto in = pink (0.05f, 3.0);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < in.getNumSamples(); ++i)
+                in.setSample (c, i, in.getSample (c, i) + 0.12f * (float) std::sin (MathConstants<double>::twoPi * 55.0 * i / sr));
+        in.applyGain (0.891f / jmax (1.0e-6f, in.getMagnitude (0, in.getNumSamples())));
+        float worst = -100.0f;
+        String each;
+        for (float push : { 3.0f, 7.0f, 10.0f })
+        {
+            auto p = make ([push] (Processor& q) { q.setRealValue ("lim_gain", push); q.setRealValue ("ceiling", -1.3f); });
+            auto o = run (*p, in);
+            const float tp = truePeak16 (o, (int) (sr * 0.5));
+            worst = jmax (worst, tp);
+            each << " +" << String ((int) push) << " dB: " << String (tp, 2);
+        }
+        check (worst <= -1.2f, "limitador medido a 16x por fuera: con techo -1.3 dBTP el pico real no pasa de -1.2 ("_u + each.trim() + ")");
+    }
+
+    // the exciter makes its harmonics at 4x: a 6170 Hz tone leaves no aliases (17150 Hz is where the fifth harmonic
+    // folded back to, at -41.6 dB before), and the latency it adds is the one the plugin reports
+    {
+        auto p = make ([] (Processor& q)
+        {
+            q.setRealValue ("lim_on", 0.0f); q.setRealValue ("ex_on", 1.0f); q.setRealValue ("ex_freq", 4000.0f);
+            q.setRealValue ("ex_drive", 30.0f); q.setRealValue ("ex_mix", 18.0f); q.setRealValue ("ex_mode", 0.0f);
+        });
+        auto o = run (*p, sine (6170.0, 0.65f, 3.0));
+        // Blackman-Harris window, so the tone itself does not leak into the bin of the alias
+        auto level = [&o] (double hz)
+        {
+            constexpr int len = 65536;
+            const int from = (int) sr;
+            double re = 0.0, im = 0.0, wsum = 0.0;
+            for (int i = 0; i < len; ++i)
+            {
+                const double u = MathConstants<double>::twoPi * i / (len - 1);
+                const double w = 0.35875 - 0.48829 * std::cos (u) + 0.14128 * std::cos (2.0 * u) - 0.01168 * std::cos (3.0 * u);
+                const double ph = MathConstants<double>::twoPi * hz * i / sr;
+                const double v = o.getSample (0, from + i) * w;
+                re += v * std::cos (ph); im += v * std::sin (ph); wsum += w;
+            }
+            return 20.0 * std::log10 (jmax (1.0e-12, 2.0 * std::sqrt (re * re + im * im) / wsum));
+        };
+        const double fund = level (6170.0), alias = level (17150.0), third = level (18510.0);
+        check (alias - fund <= -90.0 && third - fund > -40.0,
+               "excitador a 4x: el alias de 17150 Hz queda en "_u + String (alias - fund, 1) + " dB (antes -41.6) y la tercera armónica sigue ahí ("_u + String (third - fund, 1) + " dB)");
+    }
+
     // dynamic EQ: it only cuts when the band is loud
     {
         auto level = [] (float amp, bool dynamic)

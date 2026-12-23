@@ -473,32 +473,87 @@ public:
         P::db (l, "output", "Salida", -24.0f, 12.0f, 0.0f);
         return l;
     }
-    void reset() override { for (auto& f : pre) f.reset(); for (auto& f : post) f.reset(); airF.reset(); for (int c = 0; c < 2; ++c) { odd[c].reset(); dPrev[c] = 0.0f; } }
+    // The new harmonics are made at 4x with linear-phase half-band filters, on top of the ADAA: at 1x a 6170 Hz tone
+    // left aliases at -38.8 dB; at 4x they sit under -110 dB. The clean signal waits the filters' delay so it lines
+    // up with the harmonics, and that delay is reported so the host lines the track up.
+    void prepare (double, int block) override
+    {
+        maxBlock = jmax (1, block);
+        os = std::make_unique<juce::dsp::Oversampling<float>> (2, 2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        os->initProcessing ((size_t) maxBlock);
+        lat = (int) std::lround (os->getLatencyInSamples());
+        work.setSize (2, maxBlock);
+        for (auto& d : dry) d.assign ((size_t) jmax (1, lat), 0.0f);
+        setLatencySamples (lat);
+        reset();
+    }
+    void reset() override
+    {
+        for (auto& f : pre) f.reset();
+        for (auto& f : post) f.reset();
+        airF.reset();
+        for (int c = 0; c < 2; ++c) { odd[c].reset(); dPrev[c] = 0.0f; std::fill (dry[c].begin(), dry[c].end(), 0.0f); }
+        if (os != nullptr) os->reset();
+        dryPos = 0;
+    }
     void process (AudioBuffer<float>& b, MidiBuffer&) override
     {
-        const int n = b.getNumSamples(), ch = jmin (2, b.getNumChannels());
+        const int total = b.getNumSamples(), ch = jmin (2, b.getNumChannels());
+        if (os == nullptr || ch <= 0) return;
         const double f = jmin ((double) value ("freq"), sr * 0.4);
         for (auto& x : pre) x.set (Biquad::highpass, sr, f, 0.7071);
         for (auto& x : post) x.set (Biquad::highpass, sr, f, 0.7071);
         airF.set (Biquad::highshelf, sr, jmin (12000.0, sr * 0.4), 0.7071, value ("air"));
         const float amt = value ("amount") * 0.01f, oddAmt = (value ("color") * 0.01f + 1.0f) * 0.5f, evenAmt = 1.0f - oddAmt;
         const float mix = value ("mix") * 0.01f, out = toGain (value ("output"));
-        for (int i = 0; i < n; ++i)
+        const int dl = (int) dry[0].size();
+        for (int start = 0; start < total; start += maxBlock)
+        {
+            const int n = jmin (maxBlock, total - start);
+            // the band above the frequency, which is what gets new harmonics
             for (int c = 0; c < ch; ++c)
             {
-                const float x = b.getSample (c, i);
-                const float h = pre[1].process (pre[0].process (x, c), c);
-                // new harmonics only: the square makes the even ones, tanh minus the linear part the odd ones
-                // both with ADAA (the square's antiderivative is d^3/3, so its average over the step is exact),
-                // the linear part read half a sample late like the curves
-                const float d = h * 6.0f, dp = dPrev[c];
-                dPrev[c] = d;
-                const float sq = (d * d + d * dp + dp * dp) * (1.0f / 3.0f);
-                const float gen = evenAmt * sq * 0.25f + oddAmt * (odd[c].process (d) - 0.5f * (d + dp) * 0.6f) * 0.5f;
-                const float hx = post[1].process (post[0].process (gen, c), c);
-                float y = airF.process (x + hx * amt * 2.0f, c);   // 2.0 (was 1.5): without the aliasing the new harmonics measured 2.5 dB lower
-                b.setSample (c, i, (x * (1.0f - mix) + y * mix) * out);
+                auto* w = work.getWritePointer (c);
+                const auto* in = b.getReadPointer (c, start);
+                for (int i = 0; i < n; ++i) w[i] = pre[1].process (pre[0].process (in[i], c), c);
             }
+            juce::dsp::AudioBlock<float> block (work.getArrayOfWritePointers(), (size_t) ch, (size_t) n);
+            auto up = os->processSamplesUp (block);
+            for (int c = 0; c < ch; ++c)
+            {
+                auto* u = up.getChannelPointer ((size_t) c);
+                const int un = (int) up.getNumSamples();
+                for (int i = 0; i < un; ++i)
+                {
+                    // new harmonics only: the square makes the even ones, tanh minus the linear part the odd ones
+                    // both with ADAA (the square's antiderivative is d^3/3, so its average over the step is exact),
+                    // the linear part read half a sample late like the curves
+                    const float d = u[i] * 6.0f, dp = dPrev[c];
+                    dPrev[c] = d;
+                    const float sq = (d * d + d * dp + dp * dp) * (1.0f / 3.0f);
+                    u[i] = evenAmt * sq * 0.25f + oddAmt * (odd[c].process (d) - 0.5f * (d + dp) * 0.6f) * 0.5f;
+                }
+            }
+            os->processSamplesDown (block);
+            for (int c = 0; c < ch; ++c)
+            {
+                const auto* w = work.getReadPointer (c);
+                auto* io = b.getWritePointer (c, start);
+                auto& d = dry[c];
+                int pos = dryPos;
+                for (int i = 0; i < n; ++i)
+                {
+                    float x = io[i];
+                    if (lat > 0) { const float old = d[(size_t) pos]; d[(size_t) pos] = x; x = old; pos = (pos + 1) % dl; }
+                    const float hx = post[1].process (post[0].process (w[i], c), c);
+                    // 1.67 (was 2.0 at 1x): at 4x the ADAA no longer dulls the top of the new harmonics, and with
+                    // this they add the same energy they did before
+                    const float y = airF.process (x + hx * amt * 1.67f, c);
+                    io[i] = (x * (1.0f - mix) + y * mix) * out;
+                }
+            }
+            if (lat > 0) dryPos = (dryPos + n) % dl;
+        }
     }
     EditorSpec editorSpec() const override
     {
@@ -514,6 +569,10 @@ private:
     Biquad pre[2], post[2], airF;
     sdsp::Adaa1<sdsp::curve::Tanh> odd[2];
     float dPrev[2] {};
+    std::unique_ptr<juce::dsp::Oversampling<float>> os;
+    AudioBuffer<float> work;
+    std::vector<float> dry[2];
+    int maxBlock = 512, lat = 0, dryPos = 0;
 };
 
 // ===================================================================== Bombeo

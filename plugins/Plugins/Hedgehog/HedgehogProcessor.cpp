@@ -264,7 +264,8 @@ void Processor::processDsp (AudioBuffer<float>& buffer, MidiBuffer&)
         const bool lo = value ("lo_on") > 0.5f;
         if (lo) lowEnd.process (L, R, n, value ("lo_punch") * 0.01f, value ("lo_tight") * 0.01f, value ("lo_freq"));
         if (value ("tr_on") > 0.5f) transient.process (L, R, n, value ("tr_att") * 0.01f, value ("tr_sus") * 0.01f);
-        if (value ("ex_on") > 0.5f) exciter.process (L, R, n, value ("ex_freq"), value ("ex_drive") * 0.01f, value ("ex_mix") * 0.01f, (int) value ("ex_mode"));
+        // with the exciter off it still delays the same, so the latency never changes
+        exciter.process (L, R, n, value ("ex_freq"), value ("ex_drive") * 0.01f, value ("ex_mix") * 0.01f, (int) value ("ex_mode"), value ("ex_on") > 0.5f);
         if (paOn) particle.process (L, R, scBase[0] != nullptr ? scBase[0] + pos : nullptr, scBase[1] != nullptr ? scBase[1] + pos : nullptr, n, ps);
         const bool im = value ("im_on") > 0.5f;
         imager.process (L, R, n, im ? value ("im_low") * 0.01f : 1.0f, im ? value ("im_mid") * 0.01f : 1.0f, im ? value ("im_high") * 0.01f : 1.0f,
