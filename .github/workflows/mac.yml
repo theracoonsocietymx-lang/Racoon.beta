@@ -18,6 +18,10 @@ on:
         description: "Versión a publicar en Releases (1.2.0); vacío solo compila"
         required: false
         default: ""
+      maquina:
+        description: "Máquina de GitHub (macos-latest, macos-14, macos-15); por si una no tiene lugar"
+        required: false
+        default: "macos-latest"
   push:
     tags: [ "v*" ]
   pull_request:
@@ -36,7 +40,7 @@ permissions:
 jobs:
   mac:
     name: Racoon y los 16 plugins
-    runs-on: macos-latest
+    runs-on: ${{ inputs.maquina || 'macos-latest' }}
     timeout-minutes: 360
     env:
       RACOON_TODO: "1"
