@@ -7,6 +7,9 @@ on:
     branches: [ calidad-audio ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: calidad-${{ github.ref }}
   cancel-in-progress: true
@@ -86,3 +89,10 @@ jobs:
         with:
           name: Bloques-fase0
           path: bloques
+      # los WAV se guardan también en una rama aparte, para poder bajarlos con git y medirlos fuera de GitHub
+      - name: Guardar los bloques en la rama calidad-audio-salida
+        run: |
+          mkdir salida-git && cd salida-git && git init -q -b calidad-audio-salida
+          cp -R ../bloques . && git add -A
+          git -c user.name="Racoon" -c user.email="racoon@users.noreply.github.com" commit -q -m "Bloques de la fase 0 (${GITHUB_SHA::7})"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" calidad-audio-salida
