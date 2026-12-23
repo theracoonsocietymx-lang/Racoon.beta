@@ -1891,6 +1891,35 @@ PopupMenu PianoRoll::randomMenu()
     m.addItem (String::fromUTF8 ("Fijar este clip (ALEATORIA no lo cambia)"), clip != nullptr, clip != nullptr && isHeld (*clip),
                [this] { holdButton.setToggleState (! holdButton.getToggleState(), sendNotificationSync); });
     m.addSeparator();
+    {
+        // the sequences of this instrument: first the genre (the song's on top), then which one
+        const auto songGenre = vs.edit().state.getProperty ("racoonGenre").toString();
+        auto listOf = [this, def] (const secuencias::Libro& lib)
+        {
+            PopupMenu sm;
+            if (auto* lista = aleatorio::detail::listaDe (lib, def))
+            {
+                int i = 0;
+                for (auto& q : *lista)
+                {
+                    const String g = String::fromUTF8 (lib.genero);
+                    const int idx = i++;
+                    sm.addItem (String::fromUTF8 (q.nombre), clip != nullptr, false,
+                                [this, g, idx] { pickGenero = g; pickSec = idx; generateRandom (std::nullopt, 0, true, true, false); });
+                }
+            }
+            return sm;
+        };
+        if (auto* lib = secuencias::libro (songGenre.toRawUTF8()))
+            if (auto sm = listOf (*lib); sm.getNumItems() > 0)
+                m.addSubMenu (String::fromUTF8 ("Secuencias de ") + String::fromUTF8 (lib->nombre), sm, clip != nullptr);
+        PopupMenu otros;
+        for (auto& lib : secuencias::todos())
+            if (auto sm = listOf (lib); sm.getNumItems() > 0)
+                otros.addSubMenu (String::fromUTF8 (lib.nombre), sm, clip != nullptr);
+        m.addSubMenu (String::fromUTF8 ("Secuencias de otro género"), otros, clip != nullptr && otros.getNumItems() > 0);
+    }
+    m.addSeparator();
     PopupMenu roles;
     for (auto r : { Rol::bateria, Rol::percusion, Rol::bajo, Rol::pad, Rol::acordes, Rol::coro, Rol::guitarra, Rol::arpegio,
                     Rol::melodia, Rol::voz, Rol::textura })
@@ -2024,6 +2053,9 @@ bool PianoRoll::generateRandom (std::optional<aleatorio::Rol> role, int64 seed, 
     const auto genreId = vs.edit().state.getProperty ("racoonGenre").toString();
     o.estilo = aleatorio::estiloDe (genreId, vs.session.getBpm());
     o.genero = genreId;
+    // a sequence chosen by name is written as it is; a new ALEATORIA takes one of the genre's named sequences
+    if (pickSec >= 0) { o.genero = pickGenero; o.catalogo = true; o.secuencia = pickSec; pickSec = -1; pickGenero = {}; }
+    else if (fresh) o.catalogo = true;
     const auto* genre = findGenre (genreId);
     {
         // the song's key (the genre's, or the one ARMONIZAR left), unless the Piano's scale helper says another

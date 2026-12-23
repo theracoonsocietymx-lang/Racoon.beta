@@ -37,6 +37,9 @@ public:
     // ALEATORIA: a new pattern for the clip and a new sound for its channel (fresh = false varies the notes that are
     // there instead, keeping their rhythm and register; withSound = false leaves the sound alone)
     bool generateRandom (std::optional<aleatorio::Rol> role = std::nullopt, juce::int64 seed = 0, bool fresh = true, bool ownUndoStep = true, bool withSound = true);
+    // a named sequence chosen in the menu (genre and which one): the next generateRandom writes it as it is
+    juce::String pickGenero;
+    int pickSec = -1;
     // FIJAR: a clip you like; ALEATORIA (here or on every channel) leaves it as it is
     static bool isHeld (const te::Clip&);
     // in a drum clip, one sound (a row: the closed hat, the snare...) can be held on its own
