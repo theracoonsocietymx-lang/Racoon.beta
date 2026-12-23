@@ -43,6 +43,8 @@ jobs:
     runs-on: ${{ inputs.maquina || 'macos-latest' }}
     timeout-minutes: 360
     env:
+      # siempre para Apple Silicon, también cuando GitHub solo tiene libre una máquina Intel
+      CMAKE_OSX_ARCHITECTURES: arm64
       RACOON_TODO: "1"
       HAY_FIRMA: ${{ secrets.MACOS_CERT_P12 != '' }}
     steps:
