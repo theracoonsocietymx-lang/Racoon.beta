@@ -1,0 +1,88 @@
+# Calidad de audio, fase 0: exporta bloques de varios géneros con semilla fija, con y sin mezcla automática,
+# dos veces, para comprobar que salen idénticos y medirlos. Solo corre en la rama calidad-audio.
+name: Calidad de audio
+
+on:
+  push:
+    branches: [ calidad-audio ]
+  workflow_dispatch:
+
+concurrency:
+  group: calidad-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PAQUETES_LINUX: >-
+    ninja-build xvfb openbox libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev
+    libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+    libgl1-mesa-dev libcurl4-openssl-dev
+  GENEROS: house,techno,dnb
+
+jobs:
+  plugins:
+    name: Los 16 plugins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $PAQUETES_LINUX
+      - name: JUCE de los plugins
+        run: |
+          JUCE_TAG="$(grep -m1 -Eo 'JUCE_TAG="[^"]+"' plugins/scripts/build_mac.sh | cut -d'"' -f2)"
+          git clone --depth 1 --branch "$JUCE_TAG" https://github.com/juce-framework/JUCE.git plugins/JUCE
+      - name: Compilar los VST3
+        run: |
+          cmake -S plugins -B plugins/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          T=""
+          for p in Badger Hamster Dormouse Squirrel Chipmunk Mole Skunk Ferret Porcupine Hedgehog Chinchilla Marmot Jerboa Opossum Otter Beaver; do
+            T="$T Racoon${p}_VST3"
+          done
+          cmake --build plugins/build --parallel --target $T
+      - name: Juntar los VST3
+        run: |
+          mkdir -p dist/VST3
+          find plugins/build -type d -path '*Release/VST3/*.vst3' -prune -exec cp -R {} dist/VST3/ \;
+          ls dist/VST3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Plugins-Linux
+          path: dist/VST3
+
+  bloques:
+    name: Bloques con semilla fija
+    needs: plugins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $PAQUETES_LINUX
+      - name: Motor de audio
+        run: bash estudio/scripts/fetch_deps.sh
+      - name: Compilar el estudio
+        run: |
+          cmake -S estudio -B estudio/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRACOON_TESTS=ON
+          cmake --build estudio/build --parallel --target RacoonTest
+      - uses: actions/download-artifact@v4
+        with:
+          name: Plugins-Linux
+          path: plugins-linux
+      - name: Exportar los bloques dos veces
+        env:
+          RACOON_PLUGIN_PATH: ${{ github.workspace }}/plugins-linux
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+          RACOON_SEMILLA_SONIDOS: "20261025"
+        run: |
+          for v in 1 2; do
+            mkdir -p bloques/vuelta$v && cd bloques/vuelta$v
+            RACOON_MEZCLA="$GENEROS" /usr/bin/time -v xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../../estudio/build/RacoonTest_artefacts/Release/RacoonTest' > registro.txt 2> tiempo.txt || true
+            tail -40 registro.txt; grep -E "Elapsed|User time|System time|Maximum resident" tiempo.txt
+            cd ../..
+          done
+          sha256sum bloques/vuelta*/*.wav | sort -k2
+          nproc; grep -m1 "model name" /proc/cpuinfo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bloques-fase0
+          path: bloques
