@@ -9,6 +9,7 @@
 #include "engine/FamilyInstaller.h"
 #include "ui/MainComponent.h"
 
+#include "engine/Updater.h"
 using namespace juce;
 
 namespace racoon
@@ -123,6 +124,22 @@ public:
 
     void shutdown() override
     {
+       #if JUCE_MAC
+        // an update is waiting for this process to end. On some Macs Racoon lingered here after its window was gone
+        // (the update then never went in), so with an update waiting it saves what it has and ends at once.
+        if (updater::swapPending())
+        {
+            if (session != nullptr)
+            {
+                if (! session->isUntitled() || session->getFile().existsAsFile())
+                    ui::prefs().setValue ("lastProject", session->getFile().getFullPathName());
+                session->autosaveNow();
+            }
+            ui::prefs().saveIfNeeded();
+            crashlog::cleanExit();
+            std::_Exit (0);
+        }
+       #endif
         library::shutdown();
         muestras::shutdown();
         window.reset();

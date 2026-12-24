@@ -1,4 +1,5 @@
 #include "Updater.h"
+#include <atomic>
 #include <juce_events/juce_events.h>
 #if JUCE_MAC || JUCE_LINUX
  #include <unistd.h>
@@ -13,6 +14,7 @@ namespace racoon::updater
 namespace
 {
 const char* latestUrl = "https://api.github.com/repos/theracoonsocietymx-lang/Racoon.beta/releases/latest";
+std::atomic<bool> swapWaiting { false };
 
 std::unique_ptr<InputStream> open (const String& address, int timeoutMs)
 {
@@ -92,6 +94,7 @@ bool startSwapScript (const File& download, String& why)
     ChildProcess cp;
     if (! cp.start (StringArray { "/bin/bash", "-c", cmd }, 0)) { why = "no se pudo arrancar la actualización"; return false; }
     cp.waitForProcessToFinish (5000);
+    swapWaiting = true;
     return true;
    #elif JUCE_WINDOWS
     auto script = workFolder().getChildFile ("actualizar.cmd");
@@ -116,6 +119,8 @@ bool startSwapScript (const File& download, String& why)
    #endif
 }
 }
+
+bool swapPending() { return swapWaiting.load(); }
 
 String currentVersion()
 {

@@ -28,4 +28,6 @@ void checkInBackground (std::function<void (Release)> onNewer);
 // downloads the file (progress 0..1 on the message thread), writes the script that swaps the app once Racoon
 // closes, starts it, and calls done (true) so the caller can ask Racoon to close; done (false, why) on any error
 void downloadAndPrepare (const Release&, std::function<void (float)> progress, std::function<void (bool, juce::String)> done);
+// true once the swap script is running and waiting for Racoon to end
+bool swapPending();
 }
