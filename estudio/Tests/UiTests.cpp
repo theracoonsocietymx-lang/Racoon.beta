@@ -604,6 +604,60 @@ int runUiTests (Session& s, const File& out)
                         shot (mc, shots.getChildFile ("16d_bajo_aleatorio.png"));
                         s.getEdit().getUndoManager().undo();
                         pump (60);
+                        // control remoto: the same things, asked from outside as orders
+                        {
+                            auto ask = [&mc] (const String& json) { return mc.controlRun (JSON::parse (json)); };
+                            const auto st = ask ("{\"orden\":\"estado\"}");
+                            const auto* tracks = st["pistas"].getArray();
+                            const String bassTrack = bass->getTrack() != nullptr ? bass->getTrack()->getName() : String();
+                            check ((bool) st["ok"] && tracks != nullptr && tracks->size() >= 1 && bassTrack.isNotEmpty(),
+                                   "control remoto: estado devuelve " + String (tracks != nullptr ? tracks->size() : 0) + " pistas a " + st["bpm"].toString() + " BPM");
+                            const auto quoted = JSON::toString (var (bassTrack));
+                            // a named sequence of another genre on the bass: House, Offbeat = every note on the "and"
+                            const auto seq = ask ("{\"orden\":\"poner_secuencia\",\"pista\":" + quoted + ",\"genero\":\"house\",\"nombre\":\"Offbeat\"}");
+                            pump (60);
+                            int off = 0, total = 0;
+                            for (auto* n : bass->getSequence().getNotes())
+                            {
+                                ++total;
+                                const double f = n->getStartBeat().inBeats() - std::floor (n->getStartBeat().inBeats());
+                                if (std::abs (f - 0.5) < 0.01) ++off;
+                            }
+                            check ((bool) seq["ok"] && total >= 4 && off == total,
+                                   "control remoto: poner_secuencia House / Offbeat en el bajo: " + String (off) + " de " + String (total) + " notas en el contratiempo (" + seq["error"].toString() + ")");
+                            s.getEdit().getUndoManager().undo();
+                            pump (60);
+                            // notes written as they come, repeated every bar
+                            const auto wr = ask ("{\"orden\":\"notas\",\"pista\":" + quoted + ",\"repetir_cada\":4,\"notas\":["
+                                                 "{\"inicio\":0,\"duracion\":0.5,\"nota\":36,\"vel\":110},{\"inicio\":1.5,\"duracion\":0.25,\"nota\":36},"
+                                                 "{\"inicio\":2.5,\"duracion\":0.25,\"nota\":48},{\"inicio\":3.5,\"duracion\":0.25,\"nota\":43}]}");
+                            pump (60);
+                            int own = 0;
+                            for (auto* n : bass->getSequence().getNotes())
+                                if (n->getNoteNumber() == 36 || n->getNoteNumber() == 48 || n->getNoteNumber() == 43) ++own;
+                            check ((bool) wr["ok"] && own >= 4 && own == bass->getSequence().getNumNotes() && (int) wr["notas_escritas"] >= own,
+                                   "control remoto: notas escribe " + wr["notas_escritas"].toString() + " notas tal cual en el bajo (" + wr["error"].toString() + ")");
+                            s.getEdit().getUndoManager().undo();
+                            pump (60);
+                            check (! (bool) ask ("{\"orden\":\"baila\"}")["ok"] && ! (bool) ask ("{\"orden\":\"poner_secuencia\",\"pista\":99,\"nombre\":\"x\"}")["ok"],
+                                   "control remoto: una orden desconocida o una pista que no existe se rechazan sin tocar nada");
+                            // the same through the folder: an order file in, an answer file out
+                            // in a folder of the test's own, so this computer's real one is never switched on by a test
+                            const auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("racoon-control-prueba");
+                            dir.deleteRecursively();
+                            dir.createDirectory();
+                            ui::MainComponent::controlFolderOverride = dir;
+                            dir.getChildFile ("orden-prueba.json").replaceWithText ("{\"orden\":\"generos\"}");
+                            dir.getChildFile ("respuesta-prueba.json").deleteFile();
+                            Thread::sleep (300);
+                            mc.controlTick();
+                            const auto ans = JSON::parse (dir.getChildFile ("respuesta-prueba.json").loadFileAsString());
+                            check ((bool) ans["ok"] && ans["generos"].getArray() != nullptr && ans["generos"].getArray()->size() == (int) secuencias::todos().size()
+                                   && ! dir.getChildFile ("orden-prueba.json").existsAsFile(),
+                                   "control remoto por archivos: la orden se cumple, se borra y deja su respuesta (" + String (ans["generos"].getArray() != nullptr ? ans["generos"].getArray()->size() : 0) + " géneros)"_u);
+                            ui::MainComponent::controlFolderOverride = File();
+                            dir.deleteRecursively();
+                        }
                     }
                     {
                         // ALEATORIA fills the whole clip: three loose notes ask for a whole bass line, and an idea that

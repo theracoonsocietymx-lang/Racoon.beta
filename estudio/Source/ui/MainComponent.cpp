@@ -826,6 +826,7 @@ void MainComponent::paint (Graphics& g)
 
 void MainComponent::timerCallback()
 {
+    controlTick();
     // the status bar explains whatever is under the mouse
     String text;
     if (auto* c = Desktop::getInstance().getMainMouseSource().getComponentUnderMouse())

@@ -80,6 +80,14 @@ public:
     Bottom getBottom() const { return bottom; }
     void setEasyMode (bool);
 
+    // ---- control remoto: Racoon reads orders left as files in Música/Racoon/Control and answers there, so another
+    // program on this computer (an assistant, a script) can make a block, change a sequence, write notes or press Play.
+    // controlRun does one order (what the files carry) and returns its answer; controlTick looks for new files.
+    juce::var controlRun (const juce::var& orden);
+    void controlTick();
+    static juce::File controlFolder();
+    static juce::File controlFolderOverride;     // the tests point the orders at a folder of their own
+
     // for the tests
     ViewState& getViewState()             { return vs; }
     ArrangementView& getArrangement()     { return arrangement; }
@@ -202,6 +210,8 @@ public:
     DjPanel* getDjPanel() const { return djPanel.get(); }              // saves it for Racoon and the plugins and repaints everything
 private:
     std::unique_ptr<GenrePicker> genrePicker;
+    juce::uint32 controlNext = 0;                // when to look for remote orders again
+    bool controlRunning = false;                 // an order is being done right now
     bool blockPending = false;                   // a genre was picked and its block is on its way
     std::unique_ptr<LanguagePicker> languagePicker;
     std::unique_ptr<HarmonizePanel> harmonizePanel;
