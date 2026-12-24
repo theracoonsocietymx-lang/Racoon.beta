@@ -31,6 +31,7 @@ struct Receta
     bool bassLegato = false;     // 808s, reese and sub basses: each note runs into the next
     float bassGate = 0.6f;       // how long a bass note sounds (part of the time to the next one)
     float stabGate = 0.3f;       // how long a chord stab sounds (beats; held chords use '_')
+    const char* bassB = nullptr; // a named sequence of two bars: what bars 2 and 4 of the phrase play (bars 1 and 3 play the first)
 };
 
 inline const std::vector<Receta>& todas()

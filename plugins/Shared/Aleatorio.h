@@ -451,6 +451,7 @@ inline void bajoReceta (const recetario::Receta& rc, const Opciones& o, juce::Ra
     const double step = 0.25;
     const char* a = elige (rng, rc.basses);
     const char* b = rng.nextInt (100) < 40 ? hermano (rng, rc.basses, a) : a;
+    if (rc.bassB != nullptr && *rc.bassB != 0) b = rc.bassB;      // a sequence written over two bars
     auto cellA = pasos (a, steps), cellB = pasos (b, steps);
     if (cellA.empty()) cellA = { { 0, 'r', 3 } };
     if (cellB.empty()) cellB = cellA;
@@ -493,6 +494,9 @@ inline void bajoReceta (const recetario::Receta& rc, const Opciones& o, juce::Ra
                 case 'f': p = place (bar.degree + 4); break;
                 case 't': p = place (bar.degree + 2); break;
                 case 's': p = place (bar.degree + 6); if (p > root + 12) p -= 12; break;
+                case '4': p = place (bar.degree + 3); break;                       // the fourth
+                case 'b': p = root - 1; if (p < 24) p += 12; break;                // a half step under the root
+                case 'n': p = place (bar.next); break;                             // the root of the chord that comes next
                 case 'p':
                 {
                     const int target = place (bar.next);
@@ -506,7 +510,8 @@ inline void bajoReceta (const recetario::Receta& rc, const Opciones& o, juce::Ra
             if (c[k].hold > 0) len = juce::jmin ((c[k].hold + 1) * step * 0.97, next - t);
             else if (rc.bassLegato) len = (next - t) * 0.98;
             else len = juce::jmax (step * 0.9, juce::jmin (next - t, step * 4.0) * rc.bassGate);
-            out.push_back ({ t, juce::jmin (len, next - t), clampPitch (p), humanVel (rng, c[k].step % 4 == 0 ? 112 : 100, 6) });
+            // 'g' is a ghost note: the root, barely played
+            out.push_back ({ t, juce::jmin (len, next - t), clampPitch (p), humanVel (rng, c[k].c == 'g' ? 46 : c[k].step % 4 == 0 ? 112 : 100, 6) });
         }
     }
 }
@@ -2196,7 +2201,7 @@ inline bool deSecuencia (const Opciones& o, juce::Random& rng, const std::vector
             break;
         }
         case Rol::percusion: rc.percs = { s.a };  percusionReceta (rc, o, rng, bars, steps, out); break;
-        case Rol::bajo:      rc.basses = { s.a }; bajoReceta (rc, o, rng, bars, steps, out); break;
+        case Rol::bajo:      rc.basses = { s.a }; rc.bassB = s.b; bajoReceta (rc, o, rng, bars, steps, out); break;
         case Rol::acordes:   rc.stabs = { s.a };  acordesReceta (rc, o, rng, bars, steps, out); break;
         case Rol::arpegio:   rc.arps = { s.a };   arpegioReceta (rc, o, rng, bars, out); break;
         case Rol::guitarra:  rasgueo (s.a, o, rng, bars, steps, 52, 0.22, out); break;
