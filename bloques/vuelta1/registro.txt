@@ -1,0 +1,67 @@
+Settings file: /home/runner/.config/Racoon/Settings.xml
+ALSA lib seq_hw.c:528:(snd_seq_hw_open) open /dev/snd/seq failed: No such file or directory
+Creating Default Controllers...
+Racoon test
+  ok    cada gÃ©nero tiene su kit de Muestras Racoon (45)
+  ok    el navegador muestra los nombres de la biblioteca: Big Rusty Bombo 24 aro  · capa 1/3 en Aro y baqueta cruzada
+  ok    los 3060 archivos del catálogo existen y hay 55 fuentes con su licencia
+plugins Racoon encontrados:
+  Racoon - Badger Bass  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Badger Bass.vst3
+  Racoon - Hamster Drums  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Hamster Drums.vst3
+  Racoon - Dormouse Pads  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Dormouse Pads.vst3
+  Racoon - Squirrel Sampler  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Squirrel Sampler.vst3
+  Racoon - Ferret Guitar  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Ferret Guitar.vst3
+  Racoon - Porcupine Choir  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Porcupine Choir.vst3
+  Racoon - Chipmunk Chords  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Chipmunk Chords.vst3
+  Racoon - Mole Rhythm  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Mole Rhythm.vst3
+  Racoon - Skunk Sound Design  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Skunk Sound Design.vst3
+  Racoon - Chinchilla Vocals  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Chinchilla Vocals.vst3
+  Racoon - Hedgehog Mastering  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Hedgehog Mastering.vst3
+  Racoon - Marmot Synth  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Marmot Synth.vst3
+  Racoon - Opossum FM  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Opossum FM.vst3
+  Racoon - Jerboa Time  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Jerboa Time.vst3
+  Racoon - Otter Strings  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Otter Strings.vst3
+  Racoon - Beaver Additive  -> /home/runner/work/Racoon.beta/Racoon.beta/plugins-linux/Racoon - Beaver Additive.vst3
+MIDI Input devices scanned in: 0
+Updating MIDI I/O devices
+Found MIDI in: all_midi_in ("All MIDI Ins") (enabled)
+  house antes: -16.6 LUFS integrados, pico real -4.0 dBTP, pico -4.0 dB; sub 59.0%, graves 20.6%, medios 15.1%, presencia 2.6%, aire 2.7%, correlación 0.85, lados/centro 0.29, cresta 13.2 dB
+    Pasada 1: -12.7 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB
+    Pasada 2: -11.9 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB
+    Pasada 3: -11.4 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB
+    Final: -11.1 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB
+    (33.4 s)
+  house despues: -11.1 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB; sub 48.5%, graves 18.3%, medios 19.2%, presencia 6.6%, aire 7.4%, correlación 0.81, lados/centro 0.33, cresta 12.0 dB
+    master fader 0 dB
+    Racoon - Hedgehog Mastering Entrada = 0.0 dB (0.5)
+    Racoon - Hedgehog Mastering Destino = CD fuerte (-10) (0.6)
+    Racoon - Hedgehog Mastering Limitador = Sí (1)
+    Racoon - Hedgehog Mastering Limitador: ganancia = +13.0 dB (0.541921)
+    Racoon - Hedgehog Mastering Techo (dBTP) = -1.3 dBTP (0.566667)
+    Racoon - Hedgehog Mastering Salida = 0.0 dB (1)
+  techno antes: -13.8 LUFS integrados, pico real -4.0 dBTP, pico -4.0 dB; sub 21.9%, graves 55.1%, medios 14.9%, presencia 5.5%, aire 2.6%, correlación 0.92, lados/centro 0.20, cresta 11.6 dB
+    Pasada 1: -10.9 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB
+    Pasada 2: -10.5 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB
+    (16.0 s)
+  techno despues: -10.5 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB; sub 35.8%, graves 39.7%, medios 11.5%, presencia 6.4%, aire 6.5%, correlación 0.86, lados/centro 0.28, cresta 11.6 dB
+    master fader 0 dB
+    Racoon - Hedgehog Mastering Entrada = 0.0 dB (0.5)
+    Racoon - Hedgehog Mastering Destino = CD fuerte (-10) (0.6)
+    Racoon - Hedgehog Mastering Limitador = Sí (1)
+    Racoon - Hedgehog Mastering Limitador: ganancia = +2.9 dB (0.122114)
+    Racoon - Hedgehog Mastering Techo (dBTP) = -1.3 dBTP (0.566667)
+    Racoon - Hedgehog Mastering Salida = 0.0 dB (1)
+  dnb antes: -15.4 LUFS integrados, pico real -4.0 dBTP, pico -4.0 dB; sub 22.5%, graves 44.1%, medios 28.9%, presencia 2.4%, aire 2.2%, correlación 0.76, lados/centro 0.37, cresta 13.2 dB
+    Pasada 1: -12.8 LUFS integrados, pico real -1.3 dBTP, pico -1.3 dB
+    Pasada 2: -11.1 LUFS integrados, pico real -1.2 dBTP, pico -1.3 dB
+    Pasada 3: -10.5 LUFS integrados, pico real -1.2 dBTP, pico -1.3 dB
+    (21.9 s)
+  dnb despues: -10.6 LUFS integrados, pico real -1.2 dBTP, pico -1.3 dB; sub 30.0%, graves 36.0%, medios 17.4%, presencia 6.3%, aire 10.3%, correlación 0.72, lados/centro 0.40, cresta 12.5 dB
+    master fader 0 dB
+    Racoon - Hedgehog Mastering Entrada = 0.0 dB (0.5)
+    Racoon - Hedgehog Mastering Destino = CD fuerte (-10) (0.6)
+    Racoon - Hedgehog Mastering Limitador = Sí (1)
+    Racoon - Hedgehog Mastering Limitador: ganancia = +5.9 dB (0.245571)
+    Racoon - Hedgehog Mastering Techo (dBTP) = -1.3 dBTP (0.566667)
+    Racoon - Hedgehog Mastering Salida = 0.0 dB (1)
+Cleaning up temp files..
