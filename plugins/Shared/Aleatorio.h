@@ -322,9 +322,11 @@ inline void bateriaReceta (const recetario::Receta& rc, const Opciones& o, juce:
         auto& bar = bars[b];
         const int ph = (int) b / juce::jmax (1, phrase);
         const bool sib = bar.inPhrase == 1 || bar.inPhrase == 2;
-        const auto kick = pasos (sib && bar.inPhrase == 2 ? kickB : kickA, steps);
-        const auto back = pasos (sib && bar.inPhrase == 1 ? backB : backA, steps);
-        const auto hats = pasos (ph > 0 ? hatGrow : hatA, steps);
+        // a sequence written over two bars plays them in turn; the others take a sibling pattern now and then
+        const bool two = rc.kick2 != nullptr, odd = bar.inPhrase % 2 == 1;
+        const auto kick = pasos (two ? (odd ? rc.kick2 : kickA) : (sib && bar.inPhrase == 2 ? kickB : kickA), steps);
+        const auto back = pasos (two ? (odd ? rc.back2 : backA) : (sib && bar.inPhrase == 1 ? backB : backA), steps);
+        const auto hats = pasos (two ? (odd ? rc.hat2 : hatA) : (ph > 0 ? hatGrow : hatA), steps);
         const auto pc2 = pasos (perc, steps);
         // a fill closes every 8 bars, never every 4: if everything changes all the time nothing stands out. The
         // roll of a whole half bar only every 16; a crash on the one after a fill
@@ -2196,7 +2198,17 @@ inline bool deSecuencia (const Opciones& o, juce::Random& rng, const std::vector
                 for (const char* q = b; ! found && q != nullptr && *q != 0; ++q)
                     if (*q == 'c' || *q == 's' || *q == 'b' || *q == 'r') { own = *q; found = true; }
             for (auto& c : back) if (c == 'B') c = own;
-            rc.kicks = { s.a }; rc.backs = { back.c_str() }; rc.hats = { s.c };
+            // "bar 1|bar 2": the sequence is written over two bars (a row without the bar plays the same in both)
+            std::string k1 = s.a, h1 = s.c, k2, b2, h2;
+            auto cut = [] (std::string& first, std::string& second)
+            {
+                const auto bar2 = first.find ('|');
+                if (bar2 == std::string::npos) { second = first; return false; }
+                second = first.substr (bar2 + 1); first = first.substr (0, bar2); return true;
+            };
+            const bool ck = cut (k1, k2), cb = cut (back, b2), chh = cut (h1, h2);
+            rc.kicks = { k1.c_str() }; rc.backs = { back.c_str() }; rc.hats = { h1.c_str() };
+            if (ck || cb || chh) { rc.kick2 = k2.c_str(); rc.back2 = b2.c_str(); rc.hat2 = h2.c_str(); }
             bateriaReceta (rc, o, rng, bars, steps, out);
             break;
         }

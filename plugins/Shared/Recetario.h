@@ -32,6 +32,9 @@ struct Receta
     float bassGate = 0.6f;       // how long a bass note sounds (part of the time to the next one)
     float stabGate = 0.3f;       // how long a chord stab sounds (beats; held chords use '_')
     const char* bassB = nullptr; // a named sequence of two bars: what bars 2 and 4 of the phrase play (bars 1 and 3 play the first)
+    const char* kick2 = nullptr; // a named drum sequence of two bars: the second bar of the kick, the backbeat and the hats
+    const char* back2 = nullptr;
+    const char* hat2 = nullptr;
 };
 
 inline const std::vector<Receta>& todas()
