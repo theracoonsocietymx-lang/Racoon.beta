@@ -18,6 +18,11 @@ on:
         description: "Versión a publicar en Releases (1.2.0); vacío solo compila"
         required: false
         default: ""
+      sin_pruebas:
+        description: "Publicar aunque las pruebas no hayan pasado (solo para una urgencia)"
+        type: boolean
+        required: false
+        default: false
   push:
     tags: [ "v*" ]
   pull_request:
@@ -32,6 +37,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   mac:
@@ -97,6 +103,24 @@ jobs:
           name: Racoon-Mac
           path: estudio/dist/*.dmg
           compression-level: 0
+
+      # una versión solo se publica si las pruebas de este mismo commit terminaron bien (el flujo "Pruebas", que
+      # corre solo al subir a main). Si siguen corriendo, se les espera.
+      - name: Esperar a que las pruebas pasen
+        if: (startsWith(github.ref, 'refs/tags/v') || inputs.version != '') && inputs.sin_pruebas != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 150); do
+            DATO="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pruebas.yml/runs?head_sha=$GITHUB_SHA&per_page=20" --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.run_started_at) | last | "\(.status) \(.conclusion) \(.html_url)"' 2>/dev/null || true)"
+            case "$DATO" in
+              "completed success "*) echo "Las pruebas pasaron: ${DATO##* }"; exit 0 ;;
+              "completed "*) echo "Las pruebas de este commit no pasaron (${DATO}). No se publica."; exit 1 ;;
+              ""|"null null null") [ "$i" -gt 10 ] && { echo "No hay corrida de Pruebas para el commit $GITHUB_SHA. No se publica."; exit 1; } ;;
+            esac
+            sleep 60
+          done
+          echo "Las pruebas no terminaron en 150 minutos. No se publica."; exit 1
 
       - name: Subir a Releases
         if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''

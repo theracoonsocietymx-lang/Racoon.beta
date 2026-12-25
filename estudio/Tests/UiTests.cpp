@@ -1763,9 +1763,12 @@ int runUiTests (Session& s, const File& out)
                 check (sig (bassC) == bassBefore && sig (grooveC) != grooveBefore, "ALEATORIA en todos los canales: varía el Groove y deja el bajo fijado");
                 check (soundOf (bassC) == bassSound && (gtrC == nullptr || soundOf (gtrC) != gtrSound),
                        "ALEATORIA en todos los canales cambia los sonidos (kit " + kitBefore + " -> " + programOf (grooveC) + ") y el bajo fijado conserva el suyo");
+                // what the undo history holds right before the Cmd+Z, for the report when this fails
+                const auto undoInfo = String (s.getEdit().getUndoManager().getNumActionsInCurrentTransaction()) + " acciones en el paso actual: "
+                                      + s.getEdit().getUndoManager().getUndoDescriptions().joinIntoString (" / ").substring (0, 160);
                 s.getEdit().getUndoManager().undo();
                 pump (200);
-                check (sig (grooveC) == grooveBefore, "un Cmd+Z regresa todos los canales");
+                check (sig (grooveC) == grooveBefore, "un Cmd+Z regresa todos los canales ("_u + undoInfo + ")");
                 // the plugins reload their sound after the undo on their own time (slower on Windows): up to 2 seconds
                 for (int k = 0; k < 20 && ! ((gtrC == nullptr || soundOf (gtrC) == gtrSound) && programOf (grooveC) == kitBefore); ++k) pump (100);
                 check ((gtrC == nullptr || soundOf (gtrC) == gtrSound) && programOf (grooveC) == kitBefore, "y el mismo Cmd+Z regresa los sonidos de antes ("_u + kitBefore + ")");

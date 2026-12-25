@@ -1,5 +1,7 @@
 # Corre todas las pruebas de Racoon (los 16 plugins y el estudio) en Linux cada vez que se sube algo a main
 # y en cada pull request. Si algo se rompe, GitHub lo marca en rojo antes de que llegue a un tester.
+# Publicar una versión de Mac espera a que esta corrida termine bien (mac.yml). Las rolas de ejemplo, que tardan
+# horas, se miden aparte una vez al día (rolas.yml).
 name: Pruebas
 
 on:
@@ -119,14 +121,8 @@ jobs:
           mkdir -p salida && cd salida
           xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../estudio/build/RacoonTest_artefacts/Release/RacoonTest'
 
-      # cómo suenan las rolas, en números: el volumen de cada sección y su compás más bajo (un hueco se ve ahí),
-      # para ocho géneros
-      - name: Rolas de ejemplo (medidas)
-        env:
-          RACOON_PLUGIN_PATH: ${{ github.workspace }}/plugins-linux
-          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
-          RACOON_DEMOS: house,techno,melodictechno,dnb,afrohouse,trap,reggaeton,hiphop
-          RACOON_DEMOS_DIR: ${{ github.workspace }}/demos-wav
-        run: |
-          mkdir -p salida-demos && cd salida-demos
-          xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../estudio/build/RacoonTest_artefacts/Release/RacoonTest'
+      # el programa de pruebas ya compilado, para que "Rolas de ejemplo" lo use sin volver a compilar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RacoonTest-Linux
+          path: estudio/build/RacoonTest_artefacts/Release

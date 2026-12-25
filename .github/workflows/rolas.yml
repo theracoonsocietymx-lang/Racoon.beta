@@ -1,0 +1,79 @@
+# Cómo suenan las rolas de ejemplo, en números: el volumen de cada sección y su compás más bajo (un hueco se ve
+# ahí). Tarda mucho, por eso corre aparte, una vez al día y un género por máquina, con lo que ya compiló la última
+# corrida buena de "Pruebas" en main. En GitHub: Actions > "Rolas de ejemplo" > Run workflow para correrla a mano.
+name: Rolas de ejemplo
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PAQUETES_LINUX: >-
+    xvfb openbox libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev
+    libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+    libgl1-mesa-dev libcurl4-openssl-dev
+
+jobs:
+  buscar:
+    name: La última corrida buena de Pruebas
+    runs-on: ubuntu-24.04
+    outputs:
+      corrida: ${{ steps.b.outputs.corrida }}
+      commit: ${{ steps.b.outputs.commit }}
+    steps:
+      - id: b
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DATO="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pruebas.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.head_sha)"')"
+          if [ -z "$DATO" ] || [ "$DATO" = "null null" ]; then echo "No hay ninguna corrida de Pruebas en verde en main."; exit 1; fi
+          echo "corrida=${DATO%% *}" >> "$GITHUB_OUTPUT"
+          echo "commit=${DATO##* }" >> "$GITHUB_OUTPUT"
+          echo "Se miden las rolas con la corrida ${DATO%% *} (commit ${DATO##* })"
+
+  rolas:
+    name: Rola de ${{ matrix.genero }}
+    needs: buscar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        genero: [ house, techno, melodictechno, dnb, afrohouse, trap, reggaeton, hiphop ]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.buscar.outputs.commit }}
+
+      - name: Herramientas
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $PAQUETES_LINUX
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Plugins-Linux
+          path: plugins-linux
+          run-id: ${{ needs.buscar.outputs.corrida }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: RacoonTest-Linux
+          path: prog
+          run-id: ${{ needs.buscar.outputs.corrida }}
+          github-token: ${{ github.token }}
+
+      - name: La rola, medida
+        env:
+          RACOON_PLUGIN_PATH: ${{ github.workspace }}/plugins-linux
+          RACOON_MUESTRAS: ${{ github.workspace }}/muestras
+          RACOON_DEMOS: ${{ matrix.genero }}
+          RACOON_DEMOS_DIR: ${{ github.workspace }}/demos-wav
+        run: |
+          chmod +x prog/RacoonTest
+          mkdir -p salida-demos && cd salida-demos
+          xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & sleep 2; exec ../prog/RacoonTest'
