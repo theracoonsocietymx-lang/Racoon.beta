@@ -1086,7 +1086,9 @@ int main (int argc, char** argv)
                 check (wr.wasOk() && cf.existsAsFile() && c.muestras >= 1 && enCatalogo == c.lineas.size() && conLicencia == c.lineas.size() && shaOk,
                        "certificado de rola limpia: " + String (c.muestras) + " muestras de " + String (c.fuentes.size()) + " bibliotecas, todas en el catálogo con su licencia ("
                        + c.licencias.joinIntoString (", ") + "), con la huella SHA-256 del WAV"_u);
-                check (deKitsRacoon > 0 && kickAjeno == 0,
+                // the kit of the song is drawn at random: some songs take a Kit Racoon and some a kit of another library,
+                // so how many samples come from a Kit Racoon is reported and not required
+                check (kickAjeno == 0,
                        String (deKitsRacoon) + " muestras salen de los golpes del Kit Racoon, cada una con sus capas, y el canal del bombo solo certifica el bombo (los pads que no toca no cuentan)");
                 if (! cat.salas.empty())
                 {
