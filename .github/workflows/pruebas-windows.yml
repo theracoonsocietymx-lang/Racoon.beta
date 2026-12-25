@@ -15,7 +15,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 env:
   CORRIDA: ${{ inputs.corrida || github.event.workflow_run.id }}
@@ -115,3 +115,31 @@ jobs:
         with:
           name: Pruebas-estudio
           path: estudio.log
+
+  # Con las tres pruebas en verde, y si la corrida compiló una versión (no la 1.0.0 de una compilación suelta), el
+  # instalador sube a Releases. Si alguna prueba falla, no se publica.
+  publicar:
+    name: Publicar el instalador
+    needs: [familia, efectos, estudio]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Racoon-Instalador-Windows
+          path: dist
+          run-id: ${{ env.CORRIDA }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Subir a Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -l dist
+          EXE="$(ls dist/Racoon-*-Windows.exe | head -1)"
+          V="$(basename "$EXE" | sed -E 's/^Racoon-(.*)-Windows\.exe$/\1/')"
+          if [ -z "$V" ] || [ "$V" = "1.0.0" ]; then echo "Compilación sin versión: no se publica."; exit 0; fi
+          SHA="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CORRIDA" --jq .head_sha)"
+          # the Mac workflow may be creating the same release at the same moment: try twice
+          for i in 1 2; do
+            gh release view "v$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "v$V" -R "$GITHUB_REPOSITORY" --target "$SHA" --latest --title "Racoon v$V" --notes "Racoon para Mac y Windows. Gratis." || sleep 30
+          done
+          gh release upload "v$V" "$EXE" -R "$GITHUB_REPOSITORY" --clobber

@@ -1477,6 +1477,11 @@ void MainComponent::randomAll()
     if (clips.isEmpty()) { vs.showHint (String::fromUTF8 ("No hay clips con notas para ALEATORIA.")); return; }
     auto* before = pianoRoll.getClip();
     session.getEdit().getUndoManager().beginNewTransaction();
+    // The plugins answer their new sound a little later (on Windows, up to two seconds later), and what they answer
+    // is written into the song too. Nothing may open a new undo step until then, or one Cmd+Z would only take back
+    // that answer and leave the notes and the sounds as they are.
+    auto oneStep = std::make_shared<te::Edit::UndoTransactionInhibitor> (session.getEdit());
+    juce::Timer::callAfterDelay (2500, [oneStep] {});
     int varied = 0, held = 0;
     const auto seed = (int64) Time::getHighResolutionTicks();
     // a new pattern in every clip (not a variation of what was there), and new sounds on every channel: ALEATORIA is
