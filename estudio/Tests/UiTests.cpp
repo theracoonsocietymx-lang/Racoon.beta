@@ -1404,6 +1404,26 @@ int runUiTests (Session& s, const File& out)
             pump (300);
         }
 
+        // double click on a channel opens the window of its instrument
+        {
+            auto headers = findChildren<ui::TrackHeader> (mc.getArrangement());
+            te::Plugin* inst = nullptr; ui::TrackHeader* header = nullptr;
+            for (auto* h : headers)
+                if (auto* at = dynamic_cast<te::AudioTrack*> (h->track.get()))
+                    if (auto* p = Session::instrumentOf (*at)) { inst = p; header = h; break; }
+            if (inst != nullptr && inst->windowState != nullptr)
+            {
+                inst->windowState->closeWindowExplicitly();
+                pump (100);
+                const bool closedBefore = ! inst->windowState->isWindowShowing();
+                dblclick (*header, { header->getWidth() / 3, header->getHeight() - 6 });
+                pump (300);
+                check (closedBefore && inst->windowState->isWindowShowing(), "doble clic en el canal abre la ventana de su instrumento");
+                inst->windowState->closeWindowExplicitly();
+                pump (100);
+            }
+        }
+
         // hold and drag a channel to another place
         {
             auto& av = mc.getArrangement();

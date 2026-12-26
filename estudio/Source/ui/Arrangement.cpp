@@ -1253,6 +1253,10 @@ void TrackHeader::mouseDrag (const MouseEvent& e)
 
 void TrackHeader::mouseDoubleClick (const MouseEvent& e)
 {
+    // double click on a channel opens its instrument; the name is changed from the right-click menu ("Renombrar...").
+    // A channel without an instrument (audio, group, return) keeps the double click on its name to rename it.
+    if (auto* at = asAudio (track.get()))
+        if (auto* p = Session::instrumentOf (*at)) { p->showWindowExplicitly(); return; }
     if (e.y < 30) rename();
 }
 
