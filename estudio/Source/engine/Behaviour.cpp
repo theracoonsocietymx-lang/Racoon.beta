@@ -212,6 +212,7 @@ public:
 
 std::unique_ptr<Component> RacoonUIBehaviour::createPluginWindow (te::PluginWindowState& pws)
 {
+    ++windowRequests;
     if (headlessMode)
         return {};
 

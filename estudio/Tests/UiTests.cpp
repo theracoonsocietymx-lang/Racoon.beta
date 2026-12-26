@@ -10,6 +10,7 @@
 #include "engine/AudioTools.h"
 #include "engine/Genres.h"
 #include "engine/Session.h"
+#include "engine/Behaviour.h"
 #include "engine/DJ.h"
 #include "ui/MainComponent.h"
 #include "ui/ChannelView.h"
@@ -1404,35 +1405,30 @@ int runUiTests (Session& s, const File& out)
             pump (300);
         }
 
-        // double click on a channel opens the window of its instrument
+        // double click on a channel opens the window of its instrument. The tests run without plugin windows,
+        // so what is counted is how many times a window was asked for.
         {
             auto headers = findChildren<ui::TrackHeader> (mc.getArrangement());
             te::Plugin::Ptr inst; ui::TrackHeader* header = nullptr;
             for (auto* h : headers)
-                if (h->isShowing() && h->getHeight() > 20)
-                    if (auto* at = dynamic_cast<te::AudioTrack*> (h->track.get()))
-                        if (auto* p = Session::instrumentOf (*at)) { inst = p; header = h; break; }
-            if (inst != nullptr && inst->windowState != nullptr)
+                if (auto* at = dynamic_cast<te::AudioTrack*> (h->track.get()))
+                    if (auto* p = Session::instrumentOf (*at)) { inst = p; header = h; break; }
+            auto* ub = inst != nullptr ? dynamic_cast<RacoonUIBehaviour*> (&inst->engine.getUIBehaviour()) : nullptr;
+            if (ub != nullptr)
             {
-                // control: the window of this instrument can be opened here at all
-                inst->showWindowExplicitly();
-                pump (300);
-                const bool canOpen = inst->windowState->isWindowShowing();
-                inst->windowState->closeWindowExplicitly();
-                pump (150);
-                const bool closedBefore = ! inst->windowState->isWindowShowing();
-                const Point<int> at { header->getWidth() / 3, header->getHeight() - 6 };
-                header->mouseDoubleClick (makeEvent (*header, at, ModifierKeys::leftButtonModifier, 2));
-                pump (300);
-                const bool sameTrack = dynamic_cast<te::AudioTrack*> (header->track.get()) == inst->getOwnerTrack();
-                check (closedBefore && inst->windowState->isWindowShowing(),
-                       "doble clic en el canal abre la ventana de su instrumento (" + inst->getName()
-                           + ", abre directo " + String ((int) canOpen) + ", cerrada antes " + String ((int) closedBefore)
-                           + ", mismo canal " + String ((int) sameTrack) + ")");
-                inst->windowState->closeWindowExplicitly();
-                pump (100);
+                const int before = ub->windowRequests;
+                const Point<int> low { header->getWidth() / 3, jmax (32, header->getHeight() - 6) };
+                header->mouseDoubleClick (makeEvent (*header, low, ModifierKeys::leftButtonModifier, 2));
+                pump (200);
+                const int afterLow = ub->windowRequests;
+                header->mouseDoubleClick (makeEvent (*header, { header->getWidth() / 3, 10 }, ModifierKeys::leftButtonModifier, 2));
+                pump (200);
+                const int afterName = ub->windowRequests;
+                check (afterLow == before + 1 && afterName == before + 2,
+                       "doble clic en el canal abre la ventana de su instrumento (" + inst->getName() + ": "
+                           + String (afterLow - before) + " abajo, " + String (afterName - afterLow) + " sobre el nombre)");
             }
-            else check (false, "doble clic en el canal: no hay un canal con instrumento a la vista");
+            else check (false, "doble clic en el canal: no hay un canal con instrumento");
         }
 
         // hold and drag a channel to another place
