@@ -1407,21 +1407,32 @@ int runUiTests (Session& s, const File& out)
         // double click on a channel opens the window of its instrument
         {
             auto headers = findChildren<ui::TrackHeader> (mc.getArrangement());
-            te::Plugin* inst = nullptr; ui::TrackHeader* header = nullptr;
+            te::Plugin::Ptr inst; ui::TrackHeader* header = nullptr;
             for (auto* h : headers)
-                if (auto* at = dynamic_cast<te::AudioTrack*> (h->track.get()))
-                    if (auto* p = Session::instrumentOf (*at)) { inst = p; header = h; break; }
+                if (h->isShowing() && h->getHeight() > 20)
+                    if (auto* at = dynamic_cast<te::AudioTrack*> (h->track.get()))
+                        if (auto* p = Session::instrumentOf (*at)) { inst = p; header = h; break; }
             if (inst != nullptr && inst->windowState != nullptr)
             {
-                inst->windowState->closeWindowExplicitly();
-                pump (100);
-                const bool closedBefore = ! inst->windowState->isWindowShowing();
-                dblclick (*header, { header->getWidth() / 3, header->getHeight() - 6 });
+                // control: the window of this instrument can be opened here at all
+                inst->showWindowExplicitly();
                 pump (300);
-                check (closedBefore && inst->windowState->isWindowShowing(), "doble clic en el canal abre la ventana de su instrumento");
+                const bool canOpen = inst->windowState->isWindowShowing();
+                inst->windowState->closeWindowExplicitly();
+                pump (150);
+                const bool closedBefore = ! inst->windowState->isWindowShowing();
+                const Point<int> at { header->getWidth() / 3, header->getHeight() - 6 };
+                header->mouseDoubleClick (makeEvent (*header, at, ModifierKeys::leftButtonModifier, 2));
+                pump (300);
+                const bool sameTrack = dynamic_cast<te::AudioTrack*> (header->track.get()) == inst->getOwnerTrack();
+                check (closedBefore && inst->windowState->isWindowShowing(),
+                       "doble clic en el canal abre la ventana de su instrumento (" + inst->getName()
+                           + ", abre directo " + String ((int) canOpen) + ", cerrada antes " + String ((int) closedBefore)
+                           + ", mismo canal " + String ((int) sameTrack) + ")");
                 inst->windowState->closeWindowExplicitly();
                 pump (100);
             }
+            else check (false, "doble clic en el canal: no hay un canal con instrumento a la vista");
         }
 
         // hold and drag a channel to another place
