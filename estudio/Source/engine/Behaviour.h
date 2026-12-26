@@ -38,6 +38,7 @@ public:
     te::Edit* focusedEdit = nullptr;
     te::SelectionManager* focusedSelection = nullptr;
     juce::StringArray messages;     // collected in headless mode instead of showing dialogs
+    int windowRequests = 0;         // how many times a plugin window was asked for (the tests have no windows to look at)
     // true while Racoon renders for itself (measuring the levels of a new block): the render runs right here, with no
     // progress window and no events in between, so nothing can touch the project while it is being made
     bool quiet = false;
